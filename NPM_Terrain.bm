@@ -1,0 +1,552 @@
+Sub GenerateTerrain
+    Dim tx As Long, ty As Long, i As Long
+    Dim hx(1 To 24) As Single, hy(1 To 24) As Single, amp(1 To 24) As Single, sig(1 To 24) As Single
+    Dim localHeight(0 To 2 * TERRAIN_W, 0 To 2 * TERRAIN_H) As Single
+    Dim v As Single, smallV As Single, peak As Single, smallPeak As Single
+    Erase terrain_flat
+    For i = 1 To 24
+        hx(i) = Rnd * TERRAIN_W: hy(i) = Rnd * TERRAIN_H
+        amp(i) = 1 + Rnd: If i > 6 Then amp(i) = 8 + Rnd * 7
+        If i Mod 2 = 0 Then amp(i) = -amp(i)
+        If i <= 6 Then sig(i) = 8 + Rnd * 4 Else sig(i) = 2 + Rnd * 2
+    Next
+    For ty = 0 To 2 * TERRAIN_H
+        For tx = 0 To 2 * TERRAIN_W
+            v = 0: smallV = 0
+            For i = 1 To 24
+                If i <= 6 Then
+                    v = v + amp(i) * Exp(-((tx / 2 - hx(i)) ^ 2 + (ty / 2 - hy(i)) ^ 2) / (2 * sig(i) ^ 2))
+                Else
+                    smallV = smallV + amp(i) * Exp(-((tx / 2 - hx(i)) ^ 2 + (ty / 2 - hy(i)) ^ 2) / (2 * sig(i) ^ 2))
+                End If
+            Next
+            terrain_vertex(tx, ty) = v: localHeight(tx, ty) = smallV
+            If Abs(v) > peak Then peak = Abs(v)
+            If Abs(smallV) > smallPeak Then smallPeak = Abs(smallV)
+        Next
+    Next
+    If peak = 0 Then peak = 1
+    If smallPeak = 0 Then smallPeak = 1
+    For ty = 0 To 2 * TERRAIN_H
+        For tx = 0 To 2 * TERRAIN_W
+            smallV = localHeight(tx, ty) / 2
+            If Abs(smallV) > 7.5 Then smallV = Sgn(smallV) * 7.5
+            terrain_vertex(tx, ty) = terrain_vertex(tx, ty) * 25 / peak + smallV
+        Next
+    Next
+    For ty = 1 To TERRAIN_H
+        For tx = 1 To TERRAIN_W
+            terrain_height(tx, ty) = terrain_vertex(2 * tx - 1, 2 * ty - 1)
+            terrain_type(tx, ty) = 0
+        Next
+    Next
+    Erase terrain_tracks, trackDirections
+    GenerateForest
+    For ty = TERRAIN_H \ 2 To TERRAIN_H \ 2 + 1
+        For tx = TERRAIN_W \ 2 To TERRAIN_W \ 2 + 1
+            terrain_height(tx, ty) = terrain_height(TERRAIN_W \ 2, TERRAIN_H \ 2)
+            terrain_flat(tx, ty) = -1
+            terrain_wood(tx, ty) = 0: terrain_type(tx, ty) = 0: tree_kind(tx, ty) = 0: tree_phase(tx, ty) = 0
+            tree_dx(tx, ty) = 0: tree_dy(tx, ty) = 0
+        Next
+    Next
+    Erase moss_size
+    For ty = 1 To TERRAIN_H
+        For tx = 1 To TERRAIN_W
+            If tree_kind(tx, ty) > 0 Then moss_size(tx, ty) = tree_size(tx, ty)
+        Next
+    Next
+    GenerateBerry130
+    BuildBerrySprites130
+    mapZoom = 2.5: camX = (WORLD_W - VIEW_W * 2 / mapZoom) / 2: camY = (WORLD_H - VIEW_H * 2 / mapZoom) / 2: dragAxis = 0
+    RenderTerrain
+    BuildTreeSprites
+End Sub
+
+Sub LandscapeCorners (tx As Long, ty As Long, ux As Long, uy As Long, yt As Double, yr As Double, yb As Double, yl As Double)
+    Dim cy As Double, vx As Long, vy As Long
+    cy = 380 + (tx + ty - 2) * 20 + (ux + uy - 1) * 10
+    vx = 2 * (tx - 1) + ux: vy = 2 * (ty - 1) + uy
+    If terrain_flat(tx, ty) Then
+        cy = cy - 2 * terrain_height(tx, ty)
+        yt = cy - 10: yr = cy: yb = cy + 10: yl = cy
+    Else
+        yt = cy - 10 - 2 * terrain_vertex(vx, vy)
+        yr = cy - 2 * terrain_vertex(vx + 1, vy)
+        yb = cy + 10 - 2 * terrain_vertex(vx + 1, vy + 1)
+        yl = cy - 2 * terrain_vertex(vx, vy + 1)
+    End If
+End Sub
+
+Sub LandscapeSpan (wy As Double, yt As Double, yr As Double, yb As Double, yl As Double, lx As Double, rx As Double)
+    lx = 1: rx = -1
+    If wy < yt Or wy > yb Then Exit Sub
+    If wy < yl Then lx = -18 * (wy - yt) / (yl - yt) Else lx = -18 * (yb - wy) / (yb - yl)
+    If wy < yr Then rx = 18 * (wy - yt) / (yr - yt) Else rx = 18 * (yb - wy) / (yb - yr)
+End Sub
+
+Function LandscapeHit% (tx As Long, ty As Long, wx As Double, wy As Double)
+    Dim yt As Double, yr As Double, yb As Double, yl As Double, lx As Double, rx As Double, px As Double, baseX As Double
+    Dim ux As Long, uy As Long
+    baseX = WORLD_W \ 2 + (tx - ty) * 36
+    If Abs(wx - baseX) > 36 Then Exit Function
+    If Abs(wy - (380 + (tx + ty - 2) * 20)) > 86 Then Exit Function
+    For uy = 0 To 1
+        For ux = 0 To 1
+            px = baseX + (ux - uy) * 18
+            LandscapeCorners tx, ty, ux, uy, yt, yr, yb, yl
+            LandscapeSpan wy, yt, yr, yb, yl, lx, rx
+            If lx <= rx And wx >= px + lx And wx <= px + rx Then LandscapeHit% = -1: Exit Function
+        Next
+    Next
+End Function
+
+Sub RenderTerrain
+    Dim tx As Long, ty As Long, diagonal As Long, px As Long, shade As Long, previousDest As Long, yy As Long, phase As Long
+    Dim ux As Long, uy As Long, gx As Long, gy As Long
+    Dim yt As Double, yr As Double, yb As Double, yl As Double, lx As Double, rx As Double
+    Dim topCol As _Unsigned Long
+    Dim slope As Double, maxSlope As Double
+    If terrainImage < -1 Then _FreeImage terrainImage
+    terrainImage = _NewImage(WORLD_W, WORLD_H, 32)
+    previousDest = _Dest: _Dest terrainImage
+    Cls , _RGB32(226, 239, 248)
+    For gy = 0 To 2 * TERRAIN_H - 1
+        For gx = 0 To 2 * TERRAIN_W - 1
+            tx = gx \ 2 + 1: ty = gy \ 2 + 1: ux = gx Mod 2: uy = gy Mod 2
+            LandscapeCorners tx, ty, ux, uy, yt, yr, yb, yl
+            slope = (yr - yl) + .65 * (yb - yt - 20)
+            If Abs(slope) > maxSlope Then maxSlope = Abs(slope)
+        Next
+    Next
+    If maxSlope < .001 Then maxSlope = 1
+    For diagonal = 0 To 2 * (TERRAIN_W + TERRAIN_H) - 2
+        For gx = 0 To 2 * TERRAIN_W - 1
+            gy = diagonal - gx
+            If gy >= 0 And gy < 2 * TERRAIN_H Then
+                tx = gx \ 2 + 1: ty = gy \ 2 + 1: ux = gx Mod 2: uy = gy Mod 2
+                px = WORLD_W \ 2 + (gx - gy) * 18
+                LandscapeCorners tx, ty, ux, uy, yt, yr, yb, yl
+                slope = (yr - yl) + .65 * (yb - yt - 20)
+                shade = 218 + Int(26 * slope / maxSlope + .5)
+                If shade < 192 Then shade = 192
+                If shade > 244 Then shade = 244
+                topCol = _RGB32(155 + Int((shade - 192) * 100 / 52), 181 + Int((shade - 192) * 74 / 52), 233 + Int((shade - 192) * 22 / 52))
+                If tx >= TERRAIN_W \ 2 And tx <= TERRAIN_W \ 2 + 1 And ty >= TERRAIN_H \ 2 And ty <= TERRAIN_H \ 2 + 1 Then topCol = _RGB32(105, 105, 105)
+                For yy = Int(yt) To Int(yb + .999)
+                    LandscapeSpan CDbl(yy), yt, yr, yb, yl, lx, rx
+                    If lx <= rx Then Line (px + Int(lx), yy)-(px - Int(-rx), yy), topCol
+                Next
+            End If
+        Next
+    Next
+    For ty = 1 To TERRAIN_H
+        For tx = 1 To TERRAIN_W
+            If moss_size(tx, ty) > 0 And terrain_building(tx, ty) = 0 And terrain_flat(tx, ty) = 0 Then DrawMoss136 tx, ty
+        Next
+    Next
+    For ty = 1 To TERRAIN_H
+        For tx = 1 To TERRAIN_W
+            For phase = 1 To terrain_tracks(tx, ty)
+                DrawTrack111 tx, ty, phase
+            Next
+        Next
+    Next
+    _Dest previousDest
+End Sub
+
+Sub DrawMoss136 (tx As Long, ty As Long)
+    Dim a As Double, b As Double, ca As Double, cb As Double, da As Double, db As Double
+    Dim rad As Double, angle As Double, edge As Double, dist As Double, seed As Double
+    Dim gx As Double, gy As Double, fx As Double, fy As Double, h As Double, noise As Double
+    Dim ix As Long, iy As Long, px As Long, py As Long, mxStep As Long, myStep As Long
+    Dim mossCol As _Unsigned Long
+    ca = (tree_dx(tx, ty) / 36 + tree_dy(tx, ty) / 20) / 2
+    cb = (tree_dy(tx, ty) / 20 - tree_dx(tx, ty) / 36) / 2
+    rad = .32 * moss_size(tx, ty) / 100
+    seed = tx * 1.73 + ty * 2.91
+    For myStep = -24 To 24
+        b = myStep / 50
+        For mxStep = -24 To 24
+            a = mxStep / 50
+            da = a - ca: db = b - cb
+            dist = Sqr(da * da + db * db)
+            angle = _Atan2(db, da)
+            edge = rad * (1 + .16 * Sin(3 * angle + seed) + .12 * Cos(5 * angle - seed))
+            If dist < edge Then
+                gx = 2 * tx - 1 + 2 * a: gy = 2 * ty - 1 + 2 * b
+                ix = Int(gx): iy = Int(gy): fx = gx - ix: fy = gy - iy
+                h = (1 - fx) * ((1 - fy) * terrain_vertex(ix, iy) + fy * terrain_vertex(ix, iy + 1)) + fx * ((1 - fy) * terrain_vertex(ix + 1, iy) + fy * terrain_vertex(ix + 1, iy + 1))
+                px = WORLD_W \ 2 + (tx - ty) * 36 + (a - b) * 36
+                py = 380 + (tx + ty - 2) * 20 - h * 2 + (a + b) * 20
+                noise = Abs(Sin(mxStep * 17.31 + myStep * 29.73 + seed) * 10000)
+                noise = noise - Int(noise)
+                If dist > edge * .8 Then
+                    mossCol = _RGB32(171 + 22 * noise, 185 + 22 * noise, 179 + 22 * noise)
+                Else
+                    mossCol = _RGB32(111 + 28 * noise, 137 + 25 * noise, 121 + 26 * noise)
+                End If
+                Line (px, py)-(px + 1, py + 1), mossCol, BF
+            End If
+        Next
+    Next
+End Sub
+
+Sub GenerateForest
+    Dim score(1 To TERRAIN_W, 1 To TERRAIN_H) As Single
+    Dim tx As Long, ty As Long, nx As Long, ny As Long, n As Long
+    Dim target As Long, j As Long, bx As Long, by As Long
+    Dim best As Single, v As Single, treeRoll As Single
+    Dim u As Single, w As Single
+    For ty = 1 To TERRAIN_H
+        For tx = 1 To TERRAIN_W
+            score(tx, ty) = Rnd
+            terrain_wood(tx, ty) = 0
+            tree_kind(tx, ty) = 0
+            tree_phase(tx, ty) = 0
+        Next
+    Next
+    ' Smooth independent forest noise into spatial clusters.
+    Dim smooth(1 To TERRAIN_W, 1 To TERRAIN_H) As Single
+    For ty = 1 To TERRAIN_H
+        For tx = 1 To TERRAIN_W
+            v = 0: n = 0
+            For ny = ty - 2 To ty + 2
+                For nx = tx - 2 To tx + 2
+                    If nx >= 1 And nx <= TERRAIN_W And ny >= 1 And ny <= TERRAIN_H Then
+                        v = v + score(nx, ny): n = n + 1
+                    End If
+                Next
+            Next
+            smooth(tx, ty) = v / n
+        Next
+    Next
+    Erase tree_size
+    target = TERRAIN_W * TERRAIN_H * 175 \ 1000
+    If map_level = 1 Then target = TERRAIN_W * TERRAIN_H \ 4
+    If map_level = 3 Then target = TERRAIN_W * TERRAIN_H \ 10
+    For j = 1 To target
+        best = -2
+        For ty = 1 To TERRAIN_H
+            For tx = 1 To TERRAIN_W
+                If smooth(tx, ty) > best Then best = smooth(tx, ty): bx = tx: by = ty
+            Next
+        Next
+        smooth(bx, by) = -1
+        terrain_type(bx, by) = 1
+        terrain_wood(bx, by) = WOOD_PER_TREE
+        treeRoll = Rnd
+        tree_kind(bx, by) = 1 + Int(treeRoll * 5)
+        tree_phase(bx, by) = Int(Rnd * 8)
+        treeRoll = Rnd
+        tree_size(bx, by) = 100
+        If treeRoll < .3 Then tree_size(bx, by) = 70
+        If treeRoll >= .8 Then tree_size(bx, by) = 130
+    Next
+    For ty = 1 To TERRAIN_H
+        For tx = 1 To TERRAIN_W
+            If tree_kind(tx, ty) > 0 Then
+                u = (Rnd - .5) * .7: w = (Rnd - .5) * .7
+                tree_dx(tx, ty) = Int((u - w) * 36 + .5)
+                tree_dy(tx, ty) = Int((u + w) * 20 + .5)
+            End If
+        Next
+    Next
+End Sub
+
+Sub ClampMapCamera
+    Dim maxX As Double, maxY As Double
+    maxX = WORLD_W - Int(VIEW_W * 2 / mapZoom)
+    maxY = WORLD_H - Int(VIEW_H * 2 / mapZoom)
+    If camX < 0 Then camX = 0
+    If camY < 0 Then camY = 0
+    If camX > maxX Then camX = maxX
+    If camY > maxY Then camY = maxY
+End Sub
+
+Sub ChangeMapZoom (steps As Long, anchorX As Long, anchorY As Long)
+    Dim oldZoom As Double
+    oldZoom = mapZoom
+    mapZoom = mapZoom * 1.2 ^ steps
+    If mapZoom < 1 Then mapZoom = 1
+    If mapZoom > 4 Then mapZoom = 4
+    camX = camX + anchorX * 2 / oldZoom - anchorX * 2 / mapZoom
+    camY = camY + anchorY * 2 / oldZoom - anchorY * 2 / mapZoom
+    ClampMapCamera
+End Sub
+
+Sub UpdateMapCamera
+    Dim maxX As Double, maxY As Double, thumbW As Long, thumbH As Long
+    Dim speed As Double
+    speed = 16 / mapZoom
+    If _KeyDown(19200) Then camX = camX - speed
+    If _KeyDown(19712) Then camX = camX + speed
+    If _KeyDown(18432) Then camY = camY - speed
+    If _KeyDown(20480) Then camY = camY + speed
+    If Not mouseNow Then dragAxis = 0
+    maxX = WORLD_W - Int(VIEW_W * 2 / mapZoom)
+    maxY = WORLD_H - Int(VIEW_H * 2 / mapZoom)
+    thumbW = Int(VIEW_W * Int(VIEW_W * 2 / mapZoom) / WORLD_W)
+    thumbH = Int(VIEW_H * Int(VIEW_H * 2 / mapZoom) / WORLD_H)
+    If mouseNow And Not mouseOld Then
+        If my >= VIEW_H And my < VIEW_H + 16 And mx >= 0 And mx < VIEW_W Then
+            dragAxis = 1: dragMouseStart = mx: dragCameraStart = camX
+        End If
+        If mx >= VIEW_W And mx < VIEW_W + 16 And my >= 0 And my < VIEW_H Then
+            dragAxis = 2: dragMouseStart = my: dragCameraStart = camY
+        End If
+    ElseIf mouseNow Then
+        If dragAxis = 1 And VIEW_W > thumbW Then camX = dragCameraStart + (mx - dragMouseStart) * maxX / (VIEW_W - thumbW)
+        If dragAxis = 2 And VIEW_H > thumbH Then camY = dragCameraStart + (my - dragMouseStart) * maxY / (VIEW_H - thumbH)
+    End If
+    ClampMapCamera
+End Sub
+
+Sub DrawMapScrollbars
+    Dim thumbW As Long, thumbH As Long, posX As Long, posY As Long
+    Dim maxX As Double, maxY As Double
+    maxX = WORLD_W - Int(VIEW_W * 2 / mapZoom)
+    maxY = WORLD_H - Int(VIEW_H * 2 / mapZoom)
+    thumbW = Int(VIEW_W * Int(VIEW_W * 2 / mapZoom) / WORLD_W)
+    thumbH = Int(VIEW_H * Int(VIEW_H * 2 / mapZoom) / WORLD_H)
+    If maxX > 0 Then posX = Int(camX / maxX * (VIEW_W - thumbW))
+    If maxY > 0 Then posY = Int(camY / maxY * (VIEW_H - thumbH))
+    Line (0, VIEW_H)-(VIEW_W - 1, VIEW_H + 15), _RGB32(190, 211, 225), BF
+    Line (VIEW_W, 0)-(VIEW_W + 15, VIEW_H - 1), _RGB32(190, 211, 225), BF
+    Line (posX, VIEW_H + 2)-(posX + thumbW - 1, VIEW_H + 13), _RGB32(100, 143, 172), BF
+    Line (VIEW_W + 2, posY)-(VIEW_W + 13, posY + thumbH - 1), _RGB32(100, 143, 172), BF
+End Sub
+
+Sub BuildTreeSprites
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long, kind As Long, phase As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If treeSprite(1, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMTreeData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        If f < 17 Then
+            kind = f \ 8 + 1: phase = f Mod 8
+        Else
+            kind = (f - 17) \ 8 + 4: phase = (f - 17) Mod 8
+        End If
+        treeSprite(kind, phase) = _NewImage(w, h, 32)
+        _Dest treeSprite(kind, phase)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+Sub DrawVisibleTrees (srcW As Long, srcH As Long)
+    Dim tx As Long, ty As Long, diagonal As Long, px As Long, py As Long
+    Dim leftX As Long, topY As Long, rightX As Long, bottomY As Long
+    Dim phase As Long, kind As Long, cx As Long, cy As Long
+    Dim sx As Double, sy As Double
+    Dim depthStep As Long, drawKind As Long, drawX As Long
+    Dim treeScale As Single
+    cx = Int(camX): cy = Int(camY)
+    sx = VIEW_W / srcW: sy = VIEW_H / srcH
+    For depthStep = 4 To 2 * (TERRAIN_W + TERRAIN_H)
+        diagonal = depthStep \ 2
+        For tx = 1 To TERRAIN_W
+            ty = diagonal - tx
+            If ty >= 1 And ty <= TERRAIN_H Then
+                drawKind = terrain_building(tx, ty): drawX = tx
+                ' Whole factory sprite is sorted at the midpoint of its two-tile footprint.
+                If depthStep Mod 2 = 1 Then
+                    If drawKind = 3 Then
+                        drawKind = 3
+                    ElseIf drawKind = 12 Then
+                        drawKind = 13: drawX = tx + 1
+                    ElseIf drawKind = 8 Or drawKind = 9 Then
+                        drawKind = drawKind + 2: drawX = tx + 1
+                    Else
+                        drawKind = -1
+                    End If
+                ElseIf drawKind = 12 Or drawKind = 13 Or drawKind = 3 Or drawKind = 5 Or (drawKind >= 8 And drawKind <= 11) Then
+                    drawKind = -1
+                End If
+                If drawKind > 0 Or (drawKind = 0 And (terrain_wood(tx, ty) > 0 Or berryState(tx, ty) > 0)) Then
+                    px = WORLD_W \ 2 + (drawX - ty) * 36
+                    py = 380 + (drawX + ty - 2) * 20 - terrain_height(drawX, ty) * 2
+                    If drawKind = 0 And terrain_wood(tx, ty) > 0 Then
+                        px = px + tree_dx(tx, ty): py = py + tree_dy(tx, ty)
+                    End If
+                    If px + 36 >= cx And px - 72 < cx + srcW And py + 40 >= cy And py - 145 < cy + srcH Then
+                        leftX = Int((px - 32 - cx) * sx): rightX = Int((px + 32 - cx) * sx) - 1
+                        topY = Int((py - 64 - cy) * sy): bottomY = Int((py + 1 - cy) * sy) - 1
+                        If drawKind > 0 Then
+                            phase = (Int(Timer * 3) + drawX + ty) Mod 3
+                            kind = drawKind
+                            If kind <= 2 Or kind = 17 Then
+                                If kind = 17 Then kind = 3
+                                If kind = 1 Or kind = 2 Then
+                                    _Blend
+                                    _PutImage (Int((px - 36 - cx) * sx), Int((py - 56 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 16 - cy) * sy) - 1), buildingSprite(kind, phase)
+                                Else
+                                _Blend
+                                _PutImage (Int((px - 36 - cx) * sx), Int((py - 86 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 20 - cy) * sy) - 1), buildingSprite(kind, phase)
+                                End If
+                            ElseIf kind = 7 Then
+                                If marketLightNext(tx, ty) = 0 Or Timer >= marketLightNext(tx, ty) Or marketLightNext(tx, ty) - Timer > 2.1 Then
+                                    marketLightFrame(tx, ty) = Int(Abs(Sin(Timer * 17.31 + tx * 91.7 + ty * 47.3)) * 100000) Mod 16
+                                    marketLightNext(tx, ty) = Timer + .5 + Abs(Sin(Timer * 11.73 + tx * 31.1 + ty * 79.9)) * 1.5
+                                End If
+                                phase = marketLightFrame(tx, ty)
+                                _Blend
+                                _PutImage (Int((px - 36 - cx) * sx), Int((py - 112 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 20 - cy) * sy) - 1), marketSprite(phase)
+                            ElseIf kind = 20 Then
+                                _PutImage (Int((px - 36 - cx) * sx), Int((py - 56 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 20 - cy) * sy) - 1), berrySprite(2)
+                            ElseIf kind = 18 Or kind = 19 Then
+                                If kind = 19 Then
+                                    phase = 4
+                                Else
+                                    If powerWorkers(tx, ty) = 0 Or stockWood <= 0 Then phase = 3
+                                End If
+                                _Blend
+                                _PutImage (Int((px - 36 - cx) * sx), Int((py - 112 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 20 - cy) * sy) - 1), powerSprite(phase)
+                            ElseIf kind >= 12 Then
+                                _Blend
+                                If kind >= 14 Then
+                                    phase = Int(Timer * 2) Mod 2
+                                    _PutImage (Int((px - 36 - cx) * sx), topY)-(Int((px + 36 - cx) * sx) - 1, Int((py + 18 - cy) * sy) - 1), logSprite(kind, phase)
+                                Else
+                                    _PutImage (Int((px - 72 - cx) * sx), Int((py - 88 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 20 - cy) * sy) - 1), logSprite(12, phase)
+                                End If
+                            ElseIf kind >= 10 Then
+                                _Blend
+                                _PutImage (Int((px - 72 - cx) * sx), Int((py - 88 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 20 - cy) * sy) - 1), factorySprite(kind - 2, phase)
+                            ElseIf kind <= 6 Then
+                                _Blend
+                                If kind = 3 Then
+                                    _PutImage (Int((px - 72 - cx) * sx), Int((py - 68 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 40 - cy) * sy) - 1), baseSprite(3, phase)
+                                Else
+                                    If kind = 4 Then kind = 5
+                                    _PutImage (Int((px - 36 - cx) * sx), Int((py - 52 - cy) * sy))-(Int((px + 36 - cx) * sx) - 1, Int((py + 20 - cy) * sy) - 1), baseSprite(kind, phase)
+                                End If
+                            End If
+                        ElseIf berryState(tx, ty) > 0 Then
+                            phase = 0: If berryState(tx, ty) = 1 Then phase = 1
+                            _PutImage (Int((px - 20 - cx) * sx), Int((py - 32 - cy) * sy))-(Int((px + 20 - cx) * sx) - 1, Int((py + 8 - cy) * sy) - 1), berrySprite(phase)
+                        Else
+                        kind = tree_kind(tx, ty)
+                        phase = (windPhase + tree_phase(tx, ty)) Mod 8
+                        If kind = 3 Then phase = 0
+                        treeScale = tree_size(tx, ty) / 100
+                        _Blend
+                        _PutImage (Int((px - 27 * treeScale - cx) * sx), Int((py - 108 * treeScale - cy) * sy))-(Int((px + 27 * treeScale - cx) * sx) - 1, bottomY), treeSprite(kind, phase)
+                        End If
+                    End If
+                End If
+            End If
+        Next
+        ' Draw reindeer at this exact isometric depth after objects on the same diagonal.
+        DrawReindeer150 srcW, srcH, depthStep
+    Next
+End Sub
+
+Sub CutTreeAtMouse
+    Dim tx As Long, ty As Long, diagonal As Long, px As Long, py As Long
+    Dim wx As Double, wy As Double, srcW As Long, srcH As Long
+    If mx < 0 Or my < 0 Or mx >= VIEW_W Or my >= VIEW_H Then Exit Sub
+    srcW = Int(VIEW_W * 2 / mapZoom): srcH = Int(VIEW_H * 2 / mapZoom)
+    wx = Int(camX) + mx * srcW / VIEW_W
+    wy = Int(camY) + my * srcH / VIEW_H
+    ' Frontmost visible tile wins; only forest tiles can be cut.
+    For diagonal = TERRAIN_W + TERRAIN_H To 2 Step -1
+        For tx = TERRAIN_W To 1 Step -1
+            ty = diagonal - tx
+            If ty >= 1 And ty <= TERRAIN_H Then
+                px = WORLD_W \ 2 + (tx - ty) * 36
+                py = 380 + (tx + ty - 2) * 20 - terrain_height(tx, ty) * 2
+                If LandscapeHit%(tx, ty, wx, wy) Then
+                    If terrain_wood(tx, ty) > 0 Then
+                        terrain_wood(tx, ty) = 0
+                        terrain_type(tx, ty) = 0
+                        tree_kind(tx, ty) = 0
+                        tree_phase(tx, ty) = 0
+                    End If
+                    Exit Sub
+                End If
+            End If
+        Next
+    Next
+End Sub
+
+Sub GenerateBerry130
+    Dim x As Long, y As Long, target As Long, n As Long
+    Erase berryState
+    target = 10
+    If map_level = 1 Then target = 20
+    If map_level = 3 Then target = 5
+    Do While n < target
+        x = 1 + Int(Rnd * TERRAIN_W): y = 1 + Int(Rnd * TERRAIN_H)
+        If terrain_wood(x, y) = 0 And terrain_flat(x, y) = 0 And berryState(x, y) = 0 Then berryState(x, y) = 1: n = n + 1
+    Loop
+End Sub
+
+Sub BuildBerrySprites130
+    Dim f As Long, oldDest As Long, j As Long, xx As Long, yy As Long
+    Dim branchOffset As Integer
+    Dim tipX(0 To 8) As Long, tipY(0 To 8) As Long, forkX(0 To 8) As Long, forkY(0 To 8) As Long
+    Dim sideX(0 To 8) As Long, sideY(0 To 8) As Long
+    If berrySprite(0) <> 0 Then Exit Sub
+    oldDest = _Dest
+    For j = 0 To 8
+        tipX(j) = 15 + Int(Rnd * 96): tipY(j) = 15 + Int(Rnd * 53)
+        forkX(j) = (tipX(j) + 64) \ 2 + Int(Rnd * 13) - 6
+        forkY(j) = (tipY(j) + 101) \ 2
+        sideX(j) = forkX(j) + Int(Rnd * 35) - 17
+        sideY(j) = forkY(j) - 8 - Int(Rnd * 18)
+    Next
+    For f = 0 To 2
+        berrySprite(f) = _NewImage(128, 128, 32)
+        _Dest berrySprite(f): _DontBlend: Cls , _RGBA32(0, 0, 0, 0)
+        If f < 2 Then
+            For j = 0 To 8
+                xx = tipX(j): yy = tipY(j)
+                For branchOffset% = -1 To 2
+                    Line (64 + branchOffset%, 101)-(forkX(j) + branchOffset%, forkY(j)), _RGB32(105, 78, 66)
+                Next
+                For branchOffset% = 0 To 1
+                    Line (forkX(j) + branchOffset%, forkY(j))-(xx + branchOffset%, yy), _RGB32(105, 78, 66)
+                    Line (forkX(j) + branchOffset%, forkY(j))-(sideX(j) + branchOffset%, sideY(j)), _RGB32(105, 78, 66)
+                Next
+            Next
+            For j = 0 To 8
+                xx = tipX(j): yy = tipY(j)
+                If f = 1 Then
+                    Circle (xx, yy), 7, _RGB32(135, 35, 72)
+                    Paint (xx, yy), _RGB32(135, 35, 72), _RGB32(135, 35, 72)
+                    PSet (xx - 2, yy - 2), _RGB32(220, 110, 140)
+                End If
+            Next
+        Else
+            IsoFace48 13, 94, 38, 39, 90, 67, 64, 121, _RGB32(158, 72, 98)
+            IsoFace48 64, 67, 38, 39, 90, 67, 115, 94, _RGB32(125, 48, 77)
+            IsoFace48 115, 94, 90, 67, 64, 121, 115, 94, _RGB32(65, 30, 47)
+        End If
+        _Blend
+    Next
+    _Dest oldDest
+End Sub

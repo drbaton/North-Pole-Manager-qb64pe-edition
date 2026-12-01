@@ -1,0 +1,158 @@
+Sub LoadReindeer150
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 63) As _Unsigned Long
+    If reindeerReady Then Exit Sub
+    oldDest = _Dest
+    Restore NPMReindeerData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 63
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        reindeerSprite(f) = _NewImage(w, h, 32)
+        _Dest reindeerSprite(f)
+        _DontBlend
+        Cls , pal(0)
+        _ClearColor pal(0), reindeerSprite(f)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+    reindeerReady = -1
+End Sub
+
+Sub InitReindeer150
+    Dim n As Long, x As Long, y As Long, tries As Long
+    For n = 1 To 6
+        reindeerX(n) = 0: reindeerY(n) = 0
+        reindeerProgress(n) = 0: reindeerPause(n) = 0
+    Next
+    For n = 1 To 6
+        tries = 0
+        Do
+            x = 2 + Int(Rnd * (TERRAIN_W - 3))
+            y = 2 + Int(Rnd * (TERRAIN_H - 3))
+            tries = tries + 1
+            If ReindeerTileFree150(x, y, n) Then Exit Do
+        Loop While tries < 200
+        If tries < 200 Then
+            reindeerX(n) = x: reindeerY(n) = y
+            reindeerFromX(n) = x: reindeerFromY(n) = y
+            reindeerToX(n) = x: reindeerToY(n) = y
+            reindeerDir(n) = Int(Rnd * 4)
+            reindeerPhase(n) = Int(Rnd * 8)
+            reindeerSpeed(n) = .22 + Rnd * .12
+            reindeerPause(n) = Timer + Rnd * 4
+        End If
+    Next
+    reindeerStamp = Timer
+End Sub
+
+Function ReindeerTileFree150% (tx As Long, ty As Long, who As Long)
+    Dim n As Long
+    If tx < 1 Or tx > TERRAIN_W Or ty < 1 Or ty > TERRAIN_H Then Exit Function
+    If terrain_building(tx, ty) <> 0 Or terrain_wood(tx, ty) > 0 Or tree_kind(tx, ty) > 0 Or berryState(tx, ty) > 0 Then Exit Function
+    For n = 1 To 6
+        If n <> who And reindeerX(n) > 0 Then
+            If Int(reindeerX(n) + .5) = tx And Int(reindeerY(n) + .5) = ty Then Exit Function
+            If reindeerToX(n) = tx And reindeerToY(n) = ty And reindeerProgress(n) > 0 Then Exit Function
+        End If
+    Next
+    ReindeerTileFree150% = -1
+End Function
+
+Sub TickReindeer150
+    Dim n As Long, dx As Long, dy As Long, nowT As Double, dt As Double, d As Long
+    nowT = Timer
+    If paused Then reindeerStamp = nowT: Exit Sub
+    dt = nowT - reindeerStamp
+    If dt < 0 Then dt = dt + 86400
+    If dt > .25 Then dt = .25
+    reindeerStamp = nowT
+    For n = 1 To 6
+        If reindeerX(n) > 0 Then
+            If reindeerProgress(n) > 0 Then
+                reindeerProgress(n) = reindeerProgress(n) + dt * reindeerSpeed(n)
+                reindeerPhase(n) = (reindeerPhase(n) + 1) Mod 8
+                If reindeerProgress(n) >= 1 Then
+                    reindeerX(n) = reindeerToX(n): reindeerY(n) = reindeerToY(n)
+                    reindeerFromX(n) = reindeerToX(n): reindeerFromY(n) = reindeerToY(n)
+                    reindeerProgress(n) = 0
+                    reindeerPause(n) = nowT + 2 + Rnd * 3
+                End If
+            ElseIf nowT >= reindeerPause(n) Then
+                d = Int(Rnd * 4): dx = 0: dy = 0
+                Select Case d
+                    Case 0: dx = 1
+                    Case 1: dx = -1
+                    Case 2: dy = 1
+                    Case 3: dy = -1
+                End Select
+                If ReindeerTileFree150%(CLng(reindeerX(n)) + dx, CLng(reindeerY(n)) + dy, n) Then
+                    reindeerToX(n) = CLng(reindeerX(n)) + dx
+                    reindeerToY(n) = CLng(reindeerY(n)) + dy
+                    reindeerProgress(n) = .001
+                    If dx = 1 Then
+                        reindeerDir(n) = 0
+                    ElseIf dx = -1 Then
+                        reindeerDir(n) = 1
+                    ElseIf dy = 1 Then
+                        reindeerDir(n) = 2
+                    Else
+                        reindeerDir(n) = 3
+                    End If
+                Else
+                    reindeerPause(n) = nowT + .4 + Rnd * .8
+                End If
+            End If
+        End If
+    Next
+End Sub
+
+Sub DrawReindeer150 (srcW As Long, srcH As Long, currentDepth As Long)
+    Dim n As Long, frame As Long, rowBase As Long
+    Dim wx As Double, wy As Double, px As Double, py As Double
+    Dim sx As Double, sy As Double, cx As Long, cy As Long, h As Double, depthKey As Long
+    sx = VIEW_W / srcW: sy = VIEW_H / srcH
+    cx = Int(camX): cy = Int(camY)
+    For n = 1 To 6
+        If reindeerX(n) > 0 Then
+            wx = reindeerX(n): wy = reindeerY(n)
+            If reindeerProgress(n) > 0 Then
+                wx = reindeerFromX(n) + (reindeerToX(n) - reindeerFromX(n)) * reindeerProgress(n)
+                wy = reindeerFromY(n) + (reindeerToY(n) - reindeerFromY(n)) * reindeerProgress(n)
+            End If
+            ' Match the same half-diagonal depth sequence used by DrawVisibleTrees.
+            depthKey = Int((wx + wy) * 2 + .5)
+            If depthKey = currentDepth Then
+                px = WORLD_W / 2 + (wx - wy) * 36
+                h = terrain_height(CLng(reindeerX(n)), CLng(reindeerY(n)))
+                py = 380 + (wx + wy - 2) * 20 - h * 2
+                If px > cx - 100 And px < cx + srcW + 100 And py > cy - 100 And py < cy + srcH + 100 Then
+                If reindeerProgress(n) > 0 Then
+                    frame = (Int(Timer * 7 + n * 1.7) Mod 8)
+                Else
+                    frame = 0
+                End If
+                rowBase = reindeerDir(n) * 8
+                _Blend
+                    _PutImage (Int((px - 21.7 - cx) * sx), Int((py - 39.4 - cy) * sy))-(Int((px + 21.7 - cx) * sx), Int((py + 4 - cy) * sy)), reindeerSprite(rowBase + frame)
+                End If
+            End If
+        End If
+    Next
+End Sub

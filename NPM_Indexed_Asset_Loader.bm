@@ -1,0 +1,62 @@
+' ============================================================
+' NPM_Indexed_Asset_Loader.bm
+' 16-colour indexed RLE image loader for QB64PE.
+' Data format: image count; then width, height, run count;
+' followed by run-length / palette-index pairs.
+' ============================================================
+
+Sub LoadIndexedAssets (images() As Long)
+    Dim imageCount As Long
+    Dim imageIndex As Long
+    Dim imageSlot As Long
+    Dim imageW As Long, imageH As Long, runCount As Long
+    Dim runIndex As Long, runLength As Long, shade As Integer
+    Dim px As Long, py As Long, pixelIndex As Long
+    Dim pixelCol As _Unsigned Long
+
+    Read imageCount
+    For imageIndex = 0 To imageCount - 1
+        Read imageW, imageH, runCount
+        imageSlot = LBound(images) + imageIndex
+        images(imageSlot) = _NewImage(imageW, imageH, 32)
+
+        _Dest images(imageSlot)
+        Cls , NPMColor~&(0)
+
+        px = 0: py = 0
+        For runIndex = 1 To runCount
+            Read runLength, shade
+            pixelCol = NPMColor~&(shade)
+            For pixelIndex = 1 To runLength
+                PSet (px, py), pixelCol
+                px = px + 1
+                If px >= imageW Then
+                    px = 0
+                    py = py + 1
+                End If
+            Next
+        Next
+    Next
+    _Dest 0
+End Sub
+
+Function NPMColor~& (shade As Integer)
+    Select Case shade
+        Case 0: NPMColor~& = _RGB32(18, 34, 49)
+        Case 1: NPMColor~& = _RGB32(30, 49, 68)
+        Case 2: NPMColor~& = _RGB32(42, 65, 87)
+        Case 3: NPMColor~& = _RGB32(56, 82, 105)
+        Case 4: NPMColor~& = _RGB32(72, 101, 124)
+        Case 5: NPMColor~& = _RGB32(91, 122, 144)
+        Case 6: NPMColor~& = _RGB32(112, 145, 165)
+        Case 7: NPMColor~& = _RGB32(136, 169, 187)
+        Case 8: NPMColor~& = _RGB32(160, 192, 207)
+        Case 9: NPMColor~& = _RGB32(184, 211, 222)
+        Case 10: NPMColor~& = _RGB32(205, 226, 234)
+        Case 11: NPMColor~& = _RGB32(224, 239, 244)
+        Case 12: NPMColor~& = _RGB32(239, 247, 250)
+        Case 13: NPMColor~& = _RGB32(251, 249, 239)
+        Case 14: NPMColor~& = _RGB32(245, 211, 158)
+        Case Else: NPMColor~& = _RGB32(255, 255, 255)
+    End Select
+End Function

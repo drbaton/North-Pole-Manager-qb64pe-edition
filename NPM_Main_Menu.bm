@@ -1,0 +1,203 @@
+
+'
+' ============================================================
+' NPM_Main_Menu.bm
+' Main menu and start-configuration controls.
+' Compact right-aligned menu over the Santa pixel-art background.
+' ============================================================
+
+Function MainMenu%
+    Dim choice As Integer, helpOpen As Integer
+    Dim keyCode As Long
+    Dim pressed As Integer, wasDown As Integer
+    Dim i As Integer
+    Dim bx As Long, by As Long
+    Dim infoText As String
+
+    choice = -1
+    wasDown = _MouseButton(1)
+
+    Do
+        _Limit 60
+        Do While _MouseInput
+        Loop
+
+        mx = _MouseX
+        my = _MouseY
+        pressed = _MouseButton(1)
+        keyCode = _KeyHit
+
+        MusicKey74 keyCode
+        If helpOpen Then
+            If keyCode = 27 Or keyCode = 13 Then helpOpen = 0
+            If pressed And Not wasDown Then
+                If mx >= 680 And mx <= 810 And my >= 545 And my <= 573 Then helpOpen = 0
+            End If
+        Else
+        Select Case keyCode
+            Case 49: map_level = 1
+            Case 50: map_level = 2
+            Case 51: map_level = 3
+            Case 69, 101
+                hard_economy = 0
+                ec_level = 1
+            Case 72, 104
+                hard_economy = 1
+                ec_level = .5
+            Case 13: choice = 1
+            Case 27: choice = 0
+        End Select
+
+        If pressed And Not wasDown Then
+            ' Map difficulty: one vertical column.
+            For i = 1 To 3
+                bx = 900
+                by = SH \ 2 + (i - 1) * 38
+                If mx >= bx And mx <= bx + 335 And my >= by And my <= by + 28 Then
+                    map_level = i
+                End If
+            Next
+
+            ' Economy: mutually exclusive square selectors, side by side.
+            If mx >= 900 And mx <= 1062 And my >= 474 And my <= 502 Then
+                hard_economy = 0
+                ec_level = 1
+            ElseIf mx >= 1073 And mx <= 1235 And my >= 474 And my <= 502 Then
+                hard_economy = 1
+                ec_level = .5
+            End If
+
+            ' Main actions: one vertical column.
+            If mx >= 900 And mx <= 1235 And my >= 512 And my <= 540 Then choice = 1
+            If mx >= 900 And mx <= 1235 And my >= 550 And my <= 578 Then helpOpen = -1
+            If mx >= 900 And mx <= 1235 And my >= 588 And my <= 616 Then choice = 0
+        End If
+
+        End If
+
+        Cls , _RGB32(230, 240, 247)
+        _PutImage (0, 0)-(SW - 1, SH - 1), menuImage(0)
+
+        ' The game title is embedded in the 16-colour background image.
+
+
+        For i = 1 To 3
+            bx = 900
+            by = SH \ 2 + (i - 1) * 38
+            Select Case i
+                Case 1: infoText = "EASY MAP"
+                Case 2: infoText = "MEDIUM MAP"
+                Case 3: infoText = "HARD MAP"
+            End Select
+            DrawMenuButton bx, by, bx + 335, by + 28, infoText, (map_level = i), _
+                (mx >= bx And mx <= bx + 335 And my >= by And my <= by + 28)
+        Next
+
+
+        DrawMenuCheckbox 900, 477, "EASY ECONOMY", (hard_economy = 0), _
+            (mx >= 900 And mx <= 1062 And my >= 474 And my <= 502)
+        DrawMenuCheckbox 1073, 477, "HARD ECONOMY", (hard_economy = 1), _
+            (mx >= 1073 And mx <= 1235 And my >= 474 And my <= 502)
+
+        DrawMenuButton 900, 512, 1235, 540, "NEW GAME", 0, _
+            (mx >= 900 And mx <= 1235 And my >= 512 And my <= 540)
+        DrawMenuButton 900, 550, 1235, 578, "HELP", 0, _
+            (mx >= 900 And mx <= 1235 And my >= 550 And my <= 578)
+
+        DrawMenuButton 900, 588, 1235, 616, "EXIT", 0, _
+            (mx >= 900 And mx <= 1235 And my >= 588 And my <= 616)
+        If helpOpen Then DrawMenuHelp90
+
+        _Display
+        wasDown = pressed
+
+        If choice <> -1 Then Exit Do
+    Loop
+
+    MainMenu% = choice
+End Function
+
+Sub DrawMenuButton (x1 As Long, y1 As Long, x2 As Long, y2 As Long, labelText As String, active As Integer, hover As Integer)
+    Dim fillCol As _Unsigned Long
+    Dim edgeCol As _Unsigned Long
+    Dim textCol As _Unsigned Long
+    Dim textX As Long, textY As Long
+
+    fillCol = _RGB32(246, 250, 253)
+    edgeCol = _RGB32(145, 179, 204)
+    textCol = _RGB32(42, 75, 101)
+
+    If active Then
+        fillCol = _RGB32(43, 76, 105)
+        edgeCol = _RGB32(28, 54, 77)
+        textCol = _RGB32(255, 255, 255)
+    ElseIf hover Then
+        fillCol = _RGB32(216, 234, 247)
+        edgeCol = _RGB32(93, 148, 188)
+    End If
+
+    Line (x1, y1)-(x2, y2), fillCol, BF
+    Line (x1, y1)-(x2, y2), edgeCol, B
+
+    textX = x1 + ((x2 - x1 + 1) - _PrintWidth(labelText)) \ 2
+    textY = y1 + ((y2 - y1 + 1) - _FontHeight) \ 2
+    Color textCol
+    Call PrintTransparent(textX, textY, labelText)
+End Sub
+
+Sub DrawMenuCheckbox (x As Long, y As Long, labelText As String, checked As Integer, hover As Integer)
+    Dim boxCol As _Unsigned Long
+    Dim textCol As _Unsigned Long
+
+    boxCol = _RGB32(250, 253, 255)
+    textCol = _RGB32(42, 75, 101)
+    If hover Then boxCol = _RGB32(225, 239, 248)
+
+    Line (x, y)-(x + 22, y + 22), boxCol, BF
+    Line (x, y)-(x + 22, y + 22), _RGB32(103, 145, 174), B
+
+    If checked Then
+        Line (x + 5, y + 5)-(x + 17, y + 17), _RGB32(43, 76, 105), BF
+    End If
+
+    Color textCol
+    Call PrintTransparent(x + 36, y + 4, labelText)
+End Sub
+
+Sub DrawMenuHelp90
+    _Blend
+    Line (105, 55)-(855, 590), _RGBA32(247, 251, 255, 238), BF
+    _DontBlend
+    Line (105, 55)-(855, 590), _RGB32(142, 178, 205), B
+    Color _RGB32(0, 0, 0)
+    PrintTransparent 130, 75, "NORTH POLE MANAGER / HELP"
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 130, 110, "YOUR MISSION"
+    Color _RGB32(48, 83, 112)
+    PrintTransparent 135, 132, "Deliver both candy and toy orders by the end of December 24."
+    PrintTransparent 135, 151, "Progress bars track production and dispatched goods."
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 130, 182, "RESOURCES AND PRODUCTION"
+    Color _RGB32(48, 83, 112)
+    PrintTransparent 135, 204, "Build lumber camps near trees; forests do not grow back."
+    PrintTransparent 135, 223, "Trade centers buy and sell wood, sugar and metal. Click to trade."
+    PrintTransparent 135, 242, "Candy uses sugar and berries; toys use wood and metal."
+    PrintTransparent 135, 261, "Staff warehouses and Santa airports to dispatch finished goods."
+    PrintTransparent 135, 280, "A staffed Power Plant burns wood to supply up to two factories."
+    PrintTransparent 135, 299, "Berry pickers gather local berries; bushes regrow in two days."
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 130, 330, "ELVES AND ECONOMY"
+    Color _RGB32(48, 83, 112)
+    PrintTransparent 135, 352, "Elf cabins provide 10 elves. Love Cabins add one elf per day."
+    PrintTransparent 135, 371, "Assign workers in Settings. All elves receive daily wages."
+    PrintTransparent 135, 390, "Both cabin types consume heating wood. Check Financial Audit."
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 130, 421, "DIFFICULTY AND CONTROLS"
+    Color _RGB32(48, 83, 112)
+    PrintTransparent 135, 443, "Map difficulty changes forest and berry availability. Hard economy"
+    PrintTransparent 135, 462, "raises costs and orders. Start: Easy 5000 coins/75 wood; Hard 7500/150."
+    PrintTransparent 135, 481, "LMB: build / trade | RMB: demolish | SPACE: pause | +/-: speed"
+    PrintTransparent 135, 500, "Wheel: zoom | Arrows: move | M: mute | [ ]: volume | S: snow | ESC: close."
+    PrintTransparent 135, 519, "Power fuel: 1 wood/day (Easy), 2 (Hard), at 5 elves."
+    DrawButton 680, 545, 810, 573, "ACCEPT", 0, (mx >= 680 And mx <= 810 And my >= 545 And my <= 573)
+End Sub

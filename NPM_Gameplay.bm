@@ -1,0 +1,2479 @@
+Sub ResetGame39
+    Dim x As Long, y As Long, k As Long, f As Long, oldDest As Long
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            flightAge(x, y) = -1
+            factoryWorkers(x, y) = 0: campWorkers(x, y) = 0: cutCredit(x, y) = 0
+            terrain_building(x, y) = 0: terrain_tracks(x, y) = 0: routeTile(x, y) = 0: trackDirections(x, y) = 0
+        Next
+    Next
+    powerCount = 0: powerJobs = 0: fuelCredit = 0: energyCoverage = 0
+    heatingCoverage = 1: workforceEfficiency = 1: elvesLost = 0
+    crisisOpen = 0: woodWarned = 0: cashWarned = 0: woodPending = 0: cashPending = 0
+    Erase powerWorkers, productionCredit
+    LoadPowerPlant113
+    ResetTrade50
+    berryUnits = 0: berryCount = 0
+    Erase berryWorkers, berryCredit
+    stockCandy = 0: stockToys = 0
+    shippedCandy = 0: shippedToys = 0
+    If ec_level = 1 Then
+        orderCandy = 70 + 10 * Int(Rnd * 4)
+        orderToys = 70 + 10 * Int(Rnd * 4)
+    Else
+        orderCandy = 100 + 10 * Int(Rnd * 4)
+        orderToys = 100 + 10 * Int(Rnd * 4)
+    End If
+    factoryCount(8) = 0: factoryCount(9) = 0
+    factoryJobs(8) = 0: factoryJobs(9) = 0
+    LoadCandyFactory107
+    LoadToyFactory107
+    LoadAirportStart111
+    LoadAirportMiddle111
+    LoadAirportEnd111
+    LoadWarehouse111
+    BuildSleigh77
+    logCount(12) = 0: logCount(14) = 0: logJobs(12) = 0: logJobs(14) = 0
+    elfCount = 0
+    powerAlloc = 0: lumberAlloc = 0: candyAlloc = 0: toyAlloc = 0: logisticsAlloc = 0: berryAlloc = 0
+    campCount = 0: employedElves = 0: tipX = 0: tipY = 0
+    terrain_building(TERRAIN_W \ 2, TERRAIN_H \ 2) = 3
+    terrain_building(TERRAIN_W \ 2 + 1, TERRAIN_H \ 2) = 4
+    terrain_building(TERRAIN_W \ 2, TERRAIN_H \ 2 + 1) = 5
+    terrain_building(TERRAIN_W \ 2 + 1, TERRAIN_H \ 2 + 1) = 6
+    BuildWarehouse44
+    LoadBase102
+    LoadCrates102
+    LoadYard102
+    gameDay = 1: gameHour = 0: speedStep = 1: paused = 0: finished = 0
+    clockStamp = Timer: clockAccum = 0: notice = ""
+    LoadLoveCabin112
+    LoadElfCabin100
+    LoadLumberjack101
+End Sub
+
+Sub PickTile39
+    Dim x As Long, y As Long, d As Long, px As Long, py As Long
+    Dim wx As Double, wy As Double
+    pickX = 0: pickY = 0
+    If mx < 0 Or my < 0 Or mx >= VIEW_W Or my >= VIEW_H Then Exit Sub
+    If mx >= 698 And my <= 42 Then Exit Sub
+    If mx >= 1077 And my <= 187 Then Exit Sub
+    wx = Int(camX) + mx * Int(VIEW_W * 2 / mapZoom) / VIEW_W
+    wy = Int(camY) + my * Int(VIEW_H * 2 / mapZoom) / VIEW_H
+    For d = TERRAIN_W + TERRAIN_H To 2 Step -1
+        For x = TERRAIN_W To 1 Step -1
+            y = d - x
+            If y >= 1 And y <= TERRAIN_H Then
+                px = WORLD_W \ 2 + (x - y) * 36
+                py = 380 + (x + y - 2) * 20 - terrain_height(x, y) * 2
+                If LandscapeHit%(x, y, wx, wy) Then pickX = x: pickY = y: Exit Sub
+            End If
+        Next
+    Next
+End Sub
+
+Sub PlaceBuilding39
+    Dim j As Long, spanX As Long, anchorId As Long
+    If finished Or pickX = 0 Or selectedBuild < 1 Or (selectedBuild > 8 And selectedBuild <> 13 And selectedBuild <> 14) Then Exit Sub
+    If terrain_building(pickX, pickY) <> 0 Or terrain_wood(pickX, pickY) > 0 Then notice = "Tile occupied": Exit Sub
+    If stockWood < BuildingWoodCost&(selectedBuild) Then notice = "Not enough wood": Exit Sub
+    If coins < BuildingCoinCost&(selectedBuild) Then notice = "Not enough coins": Exit Sub
+    If selectedBuild = 5 And marketCount >= 20 Then notice = "Trade Center limit reached": Exit Sub
+    If selectedBuild = 3 Or selectedBuild = 4 Then
+        If Not FactorySite57% Then notice = "Factory needs two free tiles": Exit Sub
+    End If
+    If selectedBuild = 6 Or selectedBuild = 7 Then
+        If Not FactorySite57% Then notice = "Logistics needs free tiles": Exit Sub
+    End If
+    If selectedBuild = 13 Then
+        If pickY >= TERRAIN_H Then notice = "Power Plant needs two free tiles": Exit Sub
+        If terrain_building(pickX, pickY + 1) Or terrain_wood(pickX, pickY + 1) Then notice = "Power Plant needs two free tiles": Exit Sub
+    End If
+    stockWood = stockWood - BuildingWoodCost&(selectedBuild)
+    coins = coins - BuildingCoinCost&(selectedBuild)
+    terrain_building(pickX, pickY) = selectedBuild
+    If selectedBuild = 3 Or selectedBuild = 4 Then
+        terrain_building(pickX, pickY) = selectedBuild + 5
+        terrain_building(pickX + 1, pickY) = selectedBuild + 7
+        If terrain_height(pickX + 1, pickY) <> terrain_height(pickX, pickY) Then
+            terrain_height(pickX + 1, pickY) = terrain_height(pickX, pickY)
+        End If
+    End If
+    If selectedBuild = 6 Or selectedBuild = 7 Then
+        spanX = selectedBuild - 4: anchorId = 12 + (selectedBuild - 6) * 2
+        For j = 0 To spanX - 1
+            terrain_building(pickX + j, pickY) = anchorId + j
+            terrain_height(pickX + j, pickY) = terrain_height(pickX, pickY)
+        Next
+    End If
+    If selectedBuild = 13 Then
+        terrain_building(pickX, pickY) = 18
+        terrain_building(pickX, pickY + 1) = 19
+        terrain_height(pickX, pickY + 1) = terrain_height(pickX, pickY)
+    End If
+    If selectedBuild = 14 Then terrain_building(pickX, pickY) = 20
+    If selectedBuild = 8 Then terrain_building(pickX, pickY) = 17
+    terrain_flat(pickX, pickY) = -1
+    If selectedBuild = 3 Or selectedBuild = 4 Then terrain_flat(pickX + 1, pickY) = -1
+    If selectedBuild = 6 Or selectedBuild = 7 Then
+        For j = 0 To spanX - 1
+            terrain_flat(pickX + j, pickY) = -1
+        Next
+    End If
+    If selectedBuild = 13 Then terrain_flat(pickX, pickY + 1) = -1
+    For j = 1 To TERRAIN_H
+        For anchorId = 1 To TERRAIN_W
+            If terrain_building(anchorId, j) <> 0 Then berryState(anchorId, j) = 0
+        Next
+    Next
+    berryCredit(pickX, pickY) = 0
+    RenderTerrain
+    If selectedBuild = 5 Then CreateTrade50
+    If selectedBuild = 1 Then
+        If elfCount = 0 Then lumberAlloc = 10
+        elfCount = elfCount + 10
+    End If
+    productionCredit(pickX, pickY) = 0
+    cutCredit(pickX, pickY) = 0
+    AllocateWorkers49
+    notice = "Building completed"
+    selectedBuild = 0
+    RebuildRoutes39
+End Sub
+
+Sub RemoveBuilding39
+    If finished Or pickX = 0 Then Exit Sub
+    If terrain_building(pickX, pickY) = 0 Then Exit Sub
+    If terrain_building(pickX, pickY) >= 3 And terrain_building(pickX, pickY) <= 6 Then notice = "Central warehouse protected": Exit Sub
+    Select Case terrain_building(pickX, pickY)
+        Case 10, 11, 13, 15: pickX = pickX - 1
+        Case 16: pickX = pickX - 2
+        Case 19: pickY = pickY - 1
+    End Select
+    If terrain_building(pickX, pickY) = 18 Then terrain_building(pickX, pickY + 1) = 0
+    If terrain_building(pickX, pickY) = 12 Then terrain_building(pickX + 1, pickY) = 0
+    If terrain_building(pickX, pickY) = 14 Then terrain_building(pickX + 1, pickY) = 0: terrain_building(pickX + 2, pickY) = 0
+    If terrain_building(pickX, pickY) = 8 Or terrain_building(pickX, pickY) = 9 Then terrain_building(pickX + 1, pickY) = 0
+    If terrain_building(pickX, pickY) = 1 Then elfCount = elfCount - 10
+    If elfCount < 0 Then elfCount = 0
+    flightAge(pickX, pickY) = -1
+    marketId(pickX, pickY) = 0
+    terrain_building(pickX, pickY) = 0
+    productionCredit(pickX, pickY) = 0
+    cutCredit(pickX, pickY) = 0
+    AllocateWorkers49
+    notice = "Building removed (no refund)"
+    RebuildRoutes39
+End Sub
+
+Sub DrawPreview39 (srcW As Long, srcH As Long)
+    Dim subX As Long, subY As Long
+    Dim x As Long, y As Long, r As Long, px As Long, py As Long, dy As Long, hw As Long
+    Dim sx As Double, sy As Double, c As _Unsigned Long
+    Dim extraX As Long, extraY As Long
+    Dim screenY As Long, firstY As Long, lastY As Long, worldDY As Double
+    Dim yt As Double, yr As Double, yb As Double, yl As Double, lx As Double, rx As Double
+    If pickX = 0 Or selectedBuild < 1 Or (selectedBuild > 8 And selectedBuild <> 13 And selectedBuild <> 14) Or showSchema Or showSettings Or finished Then Exit Sub
+    If selectedBuild = 14 Then r = 1
+    If selectedBuild = 2 Then r = CInt(LUMBER_RADIUS * ec_level)
+    If selectedBuild = 3 Or selectedBuild = 4 Then extraX = 1
+    If selectedBuild = 6 Or selectedBuild = 7 Then extraX = selectedBuild - 5
+    If selectedBuild = 13 Then extraY = 1
+    sx = VIEW_W / srcW: sy = VIEW_H / srcH
+    _Blend
+    For y = pickY - r To pickY + r + extraY
+        For x = pickX - r To pickX + r + extraX
+            If x >= 1 And x <= TERRAIN_W And y >= 1 And y <= TERRAIN_H Then
+                px = WORLD_W \ 2 + (x - y) * 36
+                py = 380 + (x + y - 2) * 20 - terrain_height(x, y) * 2
+                c = _RGBA32(75, 150, 210, 75)
+                If (x = pickX Or extraX > 0) And y = pickY Then
+                    c = _RGBA32(20, 65, 125, 180)
+                    If terrain_wood(x, y) > 0 Or terrain_building(x, y) > 0 Or stockWood < BuildingWoodCost&(selectedBuild) Or coins < BuildingCoinCost&(selectedBuild) Or (selectedBuild = 5 And marketCount >= 20) Then c = _RGBA32(190, 45, 45, 180)
+                End If
+                If extraY > 0 Then
+                    c = _RGBA32(20, 65, 125, 180)
+                    If pickY >= TERRAIN_H Then
+                        c = _RGBA32(190, 45, 45, 180)
+                    ElseIf terrain_building(pickX, pickY) Or terrain_wood(pickX, pickY) Or terrain_building(pickX, pickY + 1) Or terrain_wood(pickX, pickY + 1) Or stockWood < BuildingWoodCost&(selectedBuild) Or coins < BuildingCoinCost&(selectedBuild) Then
+                        c = _RGBA32(190, 45, 45, 180)
+                    End If
+                End If
+                If extraX > 0 Then
+                    If Not FactorySite57% Or stockWood < BuildingWoodCost&(selectedBuild) Or coins < BuildingCoinCost&(selectedBuild) Then c = _RGBA32(190, 45, 45, 180)
+                End If
+                For subY = 0 To 1
+                    For subX = 0 To 1
+                LandscapeCorners x, y, subX, subY, yt, yr, yb, yl
+                firstY = Int((yt - Int(camY)) * sy)
+                lastY = Int((yb - Int(camY)) * sy)
+                If firstY < 0 Then firstY = 0
+                If lastY >= VIEW_H Then lastY = VIEW_H - 1
+                For screenY = firstY To lastY
+                    worldDY = screenY / sy + Int(camY)
+                    LandscapeSpan worldDY, yt, yr, yb, yl, lx, rx
+                    If lx <= rx Then Line ((px + (subX - subY) * 18 + lx - Int(camX)) * sx, screenY)-((px + (subX - subY) * 18 + rx - Int(camX)) * sx, screenY), c
+                Next
+                    Next
+                Next
+            End If
+        Next
+    Next
+    _Blend
+End Sub
+
+Sub TickClock39
+    Dim t As Double, dt As Double
+    t = Timer: dt = t - clockStamp: clockStamp = t
+    If dt < 0 Then dt = dt + 86400
+    If paused Or tradeOpen Or auditOpen Or demolishOpen Or menuConfirmOpen Or crisisOpen Then Exit Sub
+    If Not showSchema And Not showSettings Then AdvanceSantaFlights77 dt
+    If finished Then Exit Sub
+    clockAccum = clockAccum + dt * 2 ^ speedStep
+    Do While clockAccum >= 2 And Not finished
+        clockAccum = clockAccum - 2: gameHour = gameHour + 1
+        HourlyTracks41
+        If gameHour = 24 Then
+            DailyWork39
+            StartSantaFlights77
+            gameHour = 0
+            If gameDay = GAME_DAYS Then
+                finished = -1: notice = "Christmas! Game finished"
+                finalLoanCharge = loanDebt
+                coins = coins - loanDebt: loanDebt = 0
+                auditData(auditDays, 1) = coins
+                showSchema = 0: showSettings = 0: selectedBuild = 0: auditOpen = -1
+                Exit Do
+            End If
+            gameDay = gameDay + 1
+            CheckCrisis170
+            If crisisOpen Then Exit Do
+        End If
+    Loop
+End Sub
+
+Sub DailyWork39
+    Dim x As Long, y As Long, nx As Long, ny As Long, r As Long, j As Long
+    Dim bx As Long, by As Long, best As Long, dist As Long, changed As Integer
+    Dim oldDest As Long, px As Long, py As Long, a As Double, b As Double, shade As Long
+    Dim dailyLimit As Long
+    dailyLimit = CInt(LUMBER_TREES_PER_DAY * ec_level)
+    r = CInt(LUMBER_RADIUS * ec_level)
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = 2 Then
+                cutCredit(x, y) = cutCredit(x, y) + campWorkers(x, y) * dailyLimit * workforceEfficiency
+                Do While cutCredit(x, y) >= 5
+                    best = 99999: bx = 0
+                    For ny = y - r To y + r
+                        For nx = x - r To x + r
+                            If nx >= 1 And nx <= TERRAIN_W And ny >= 1 And ny <= TERRAIN_H Then
+                                If terrain_wood(nx, ny) > 0 Then
+                                    dist = (nx - x) ^ 2 + (ny - y) ^ 2
+                                    If dist < best Then best = dist: bx = nx: by = ny
+                                End If
+                            End If
+                        Next
+                    Next
+                    If bx = 0 Then
+                        cutCredit(x, y) = 0
+                        Exit Do
+                    End If
+                    cutCredit(x, y) = cutCredit(x, y) - 5
+                    stockWood = stockWood + terrain_wood(bx, by)
+                    terrain_wood(bx, by) = 0: terrain_type(bx, by) = 0: tree_kind(bx, by) = 0: tree_phase(bx, by) = 0
+                    changed = -1
+                Loop
+            End If
+        Next
+    Next
+    HeatingDaily170
+    BerryDaily130
+    PowerDaily113
+    ProduceFactories57
+    Dispatch63
+    If heatingCoverage >= 1 Then elfCount = elfCount + CountBuilding86&(17)
+    AllocateWorkers49
+    coins = coins - 5 * elfCount * CLng(1 / ec_level)
+    RecordAudit50
+    If changed Then RebuildRoutes39
+End Sub
+
+Sub HourlyTracks41
+    Dim x As Long, y As Long, j As Long, oldDest As Long
+    oldDest = _Dest: _Dest terrainImage
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If routeTile(x, y) Then
+                trackDirections(x, y) = trackDirections(x, y) Or routeTile(x, y)
+                    terrain_tracks(x, y) = terrain_tracks(x, y) + 1
+                    DrawTrack111 x, y, CLng(terrain_tracks(x, y))
+            End If
+        Next
+    Next
+    _Dest oldDest
+End Sub
+
+Sub DrawTrack111 (x As Long, y As Long, n As Long)
+    Dim a As Double, b As Double, v As Double, px As Long, py As Long, shade As Long
+    Dim along As Double, across As Double, mask As Long, bitValue As Long
+    Dim choices(1 To 4) As Long, countDir As Long, j As Long, chosen As Long
+    Dim gx As Double, gy As Double, fx As Double, fy As Double, h As Double
+    Dim ix As Long, iy As Long
+    mask = trackDirections(x, y)
+    If mask = 0 Then Exit Sub
+    For j = 0 To 3
+        bitValue = 2 ^ j
+        If (mask And bitValue) <> 0 Then countDir = countDir + 1: choices(countDir) = bitValue
+    Next
+    v = Abs(Sin(x * 13.17 + y * 71.31 + n * 19.73)) * 10000
+    chosen = choices(1 + Int((v - Int(v)) * countDir))
+    v = Abs(Sin(x * 53.71 + y * 17.19 + n * 31.13)) * 10000
+    along = (v - Int(v)) * .5
+    v = Abs(Sin(x * 37.11 + y * 23.51 + n * 11.37)) * 10000
+    across = (v - Int(v) - .5) * .25
+    Select Case chosen
+        Case 1: a = along: b = across
+        Case 2: a = across: b = along
+        Case 4: a = -along: b = across
+        Case 8: a = across: b = -along
+    End Select
+    v = Abs(Sin(x * 29.17 + y * 11.31 + n * 47.73)) * 10000
+    shade = 113 + Int((v - Int(v)) * 75)
+    If terrain_flat(x, y) Then
+        h = terrain_height(x, y)
+    Else
+        gx = 2 * x - 1 + 2 * a: gy = 2 * y - 1 + 2 * b
+        ix = Int(gx): iy = Int(gy): fx = gx - ix: fy = gy - iy
+        h = (1 - fx) * ((1 - fy) * terrain_vertex(ix, iy) + fy * terrain_vertex(ix, iy + 1)) + fx * ((1 - fy) * terrain_vertex(ix + 1, iy) + fy * terrain_vertex(ix + 1, iy + 1))
+    End If
+    px = WORLD_W \ 2 + (x - y) * 36 + (a - b) * 36
+    py = 380 + (x + y - 2) * 20 - h * 2 + (a + b) * 20
+    Line (px, py)-(px + 1, py + 1), _RGB32(shade, shade, shade), BF
+End Sub
+
+Sub RebuildRoutes39
+    Dim x As Long, y As Long, nx As Long, ny As Long, bx As Long, by As Long, best As Long, d As Long, j As Long, lastX As Long, lastY As Long
+    Dim warehouseLinked As Integer
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            routeTile(x, y) = 0
+        Next
+    Next
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If (terrain_building(x, y) > 0 And terrain_building(x, y) <= 2) Or (terrain_building(x, y) >= 7 And terrain_building(x, y) <= 9) Or terrain_building(x, y) = 12 Or terrain_building(x, y) = 14 Or (terrain_building(x, y) = 17 Or terrain_building(x, y) = 18 Or terrain_building(x, y) = 20) Then
+                lastX = 0: lastY = 0: warehouseLinked = 0
+                For j = 1 To 2
+                    best = 99999: bx = 0
+                    For ny = 1 To TERRAIN_H
+                        For nx = 1 To TERRAIN_W
+                            If terrain_building(nx, ny) > 0 And (terrain_building(nx, ny) < 10 Or terrain_building(nx, ny) = 12 Or terrain_building(nx, ny) = 14 Or terrain_building(nx, ny) = 17 Or terrain_building(nx, ny) = 18 Or terrain_building(nx, ny) = 20) And (nx <> x Or ny <> y) And (nx <> lastX Or ny <> lastY) And (terrain_building(nx, ny) < 3 Or terrain_building(nx, ny) >= 7 Or Not warehouseLinked) Then
+                                d = Abs(nx - x) + Abs(ny - y)
+                                If d < best Then best = d: bx = nx: by = ny
+                            End If
+                        Next
+                    Next
+                    If bx = 0 Then Exit For
+                    Route39 x, y, bx, by
+                    If terrain_building(bx, by) >= 3 And terrain_building(bx, by) <= 6 Then warehouseLinked = -1
+                    lastX = bx: lastY = by
+                Next
+            End If
+        Next
+    Next
+End Sub
+
+Sub Route39 (ax As Long, ay As Long, bx As Long, by As Long)
+    ' Breadth-first search: four neighbours, no trees or intermediate buildings.
+    Dim qx(1 To TERRAIN_W * TERRAIN_H) As Long, qy(1 To TERRAIN_W * TERRAIN_H) As Long
+    Dim parent(1 To TERRAIN_W, 1 To TERRAIN_H) As Long
+    Dim head As Long, tail As Long, x As Long, y As Long, nx As Long, ny As Long, j As Long, idx As Long
+    Dim prevIdx As Long, prevX As Long, prevY As Long, outBit As Long, inBit As Long
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            parent(x, y) = 0
+        Next
+    Next
+    head = 1: tail = 1: qx(1) = ax: qy(1) = ay: parent(ax, ay) = -1
+    Do While head <= tail
+        x = qx(head): y = qy(head)
+        If x = bx And y = by Then
+            idx = head
+            Do While idx > 1
+                x = qx(idx): y = qy(idx)
+                prevIdx = parent(x, y)
+                prevX = qx(prevIdx): prevY = qy(prevIdx)
+                If x > prevX Then outBit = 1: inBit = 4
+                If x < prevX Then outBit = 4: inBit = 1
+                If y > prevY Then outBit = 2: inBit = 8
+                If y < prevY Then outBit = 8: inBit = 2
+                If terrain_building(x, y) = 0 Then routeTile(x, y) = routeTile(x, y) Or inBit
+                If terrain_building(prevX, prevY) = 0 Then routeTile(prevX, prevY) = routeTile(prevX, prevY) Or outBit
+                idx = prevIdx
+            Loop
+            Exit Sub
+        End If
+        For j = 1 To 4
+            nx = x: ny = y
+            Select Case j
+                Case 1: nx = x + 1
+                Case 2: ny = y + 1
+                Case 3: nx = x - 1
+                Case 4: ny = y - 1
+            End Select
+            If nx >= 1 And nx <= TERRAIN_W And ny >= 1 And ny <= TERRAIN_H Then
+                If parent(nx, ny) = 0 And terrain_wood(nx, ny) = 0 Then
+                    If terrain_building(nx, ny) = 0 Or (nx = bx And ny = by) Then
+                        tail = tail + 1: qx(tail) = nx: qy(tail) = ny: parent(nx, ny) = head
+                    End If
+                End If
+            End If
+        Next
+        head = head + 1
+    Loop
+End Sub
+
+Sub DrawCalendar39
+    Dim d As Long, x As Long, y As Long, c As _Unsigned Long
+    Dim progress As Double, redValue As Long, greenValue As Long, blueValue As Long
+    Dim barLeft As Long, barRight As Long, barFill As Long, labelText As String
+    Line (1077, 50)-(1253, 187), _RGB32(215, 231, 243), BF
+    Line (1077, 50)-(1253, 187), _RGB32(0, 0, 0), B
+    Color _RGB32(35, 70, 100): PrintTransparent 1097, 55, "DECEMBER"
+    For d = 1 To 24
+        x = 1083 + ((d - 1) Mod 6) * 28: y = 76 + ((d - 1) \ 6) * 20
+        c = _RGB32(240, 247, 252)
+        If d = gameDay And Not finished Then c = _RGB32(45, 85, 125)
+        Line (x, y)-(x + 25, y + 18), c, BF
+        Color _RGB32(45, 75, 100)
+        If d = gameDay And Not finished Then Color _RGB32(255, 255, 255)
+        PrintTransparent x + 4, y + 1, Right$("0" + LTrim$(Str$(d)), 2)
+        If d < gameDay Or finished Then Line (x + 2, y + 15)-(x + 23, y + 2), _RGB32(100, 125, 145)
+    Next
+    Color _RGB32(35, 70, 100)
+    If finished Then
+        labelText = "GAME OVER"
+    ElseIf paused Then
+        labelText = "PAUSED"
+    Else
+        labelText = Right$("0" + LTrim$(Str$(gameHour)), 2) + ":00"
+    End If
+    PrintTransparent 1087, 164, labelText
+    barLeft = 1087 + _PrintWidth(labelText) + 5: barRight = 1248
+    progress = ((gameDay - 1) * 24 + gameHour) / (GAME_DAYS * 24)
+    If finished Then progress = 1
+    If progress < 0 Then progress = 0
+    If progress > 1 Then progress = 1
+    redValue = 255
+    If progress <= .5 Then
+        greenValue = 255: blueValue = Int(255 * (1 - 2 * progress))
+    ElseIf progress <= .75 Then
+        greenValue = Int(255 * (3 - 4 * progress)): blueValue = 0
+    Else
+        redValue = Int(255 - 207 * (4 * progress - 3)): greenValue = 0: blueValue = 0
+    End If
+    If barLeft < barRight - 1 Then
+        Line (barLeft, 165)-(barRight, 178), _RGB32(185, 201, 215), BF
+        barFill = Int((barRight - barLeft - 1) * progress)
+        If barFill > 0 Then Line (barLeft + 1, 166)-(barLeft + barFill, 177), _RGB32(redValue, greenValue, blueValue), BF
+        Line (barLeft, 165)-(barRight, 178), _RGB32(35, 70, 100), B
+    End If
+End Sub
+
+Sub BuildWarehouse44
+    Dim oldDest As Long, k As Long, f As Long, yy As Long, xx As Long, hw As Long, n As Long
+    Dim ang As Double, scaleX As Double, rr As Double, theta As Double, px As Long, py As Long, lx As Long, ly As Long
+    Dim col As _Unsigned Long, giftCol As _Unsigned Long
+    oldDest = _Dest: spriteScale75 = 2
+    For k = 3 To 6
+        For f = 0 To 7
+            If warehouseSprite(k, f) < -1 Then _FreeImage warehouseSprite(k, f)
+            warehouseSprite(k, f) = _NewImage(128, 164, 32)
+            _Dest warehouseSprite(k, f)
+            Cls , _RGBA32(0, 0, 0, 0)
+            If k = 3 Or k = 5 Then
+                ' Sprite row 64 is the tile center. Base front corner is row 77.
+                ' Draw the building higher in an 85-pixel sprite, anchored at tile center.
+                Dim bh As Long, baseRow As Long, roofRow As Long, floorN As Long, winY As Long
+                bh = 24: If k = 3 Then bh = 48
+                baseRow = 64: roofRow = baseRow - bh
+                For xx = 0 To 30
+                    yy = Int(xx * 20 / 36 + .5)
+                    SpriteLine75 32 - xx, roofRow + 17 - yy, 32 - xx, baseRow + 17 - yy, _RGB32(130, 159, 179), 0
+                    SpriteLine75 32 + xx, roofRow + 17 - yy, 32 + xx, baseRow + 17 - yy, _RGB32(89, 120, 145), 0
+                Next
+                For yy = -17 To 17
+                    hw = 30 - Int(Abs(yy) * 30 / 17)
+                    SpriteLine75 32 - hw, roofRow + yy, 32 + hw, roofRow + yy, _RGB32(65, 94, 119), 0
+                Next
+                For floorN = 0 To bh \ 24 - 1
+                    For n = 0 To 5
+                        col = _RGB32(255, 221, 110)
+                        If (f Mod 3 + n + floorN) Mod 3 = 1 Then col = _RGB32(42, 61, 76)
+                        xx = 7 + (n Mod 3) * 8
+                        If n >= 3 Then xx = 36 + (n Mod 3) * 8
+                        For hw = 0 To 5
+                            winY = roofRow + 17 - Int(Abs(xx + hw - 32) * 20 / 36 + .5) + 5 + floorN * 24
+                            SpriteLine75 xx + hw, winY, xx + hw, winY + 9, col, 0
+                        Next
+                    Next
+                Next
+            ElseIf k = 4 Then
+                SpriteLine75 30, 28, 33, 63, _RGB32(208, 183, 145), 1
+                ang = f * 6.283185307 / 8
+                scaleX = Cos(ang)
+                If Abs(scaleX) < .12 Then scaleX = .12
+                For yy = -17 To 17
+                    hw = Int(Sqr(289 - yy * yy) * Abs(scaleX))
+                    SpriteLine75 32 - hw, 23 + yy, 32 + hw, 23 + yy, _RGB32(255, 244, 226), 0
+                Next
+                For n = 0 To 180
+                    theta = n * 18 / 180: rr = n * 15 / 180
+                    px = 32 + rr * Cos(theta) * scaleX: py = 23 + rr * Sin(theta)
+                    If n > 0 Then SpriteLine75 lx, ly, px, py, _RGB32(195, 48, 58), 0
+                    SpriteLine75 px, py - 1, px, py + 1, _RGB32(195, 48, 58), 0
+                    lx = px: ly = py
+                Next
+            Else
+                For n = 0 To 3
+                    xx = 12 + (n Mod 2) * 22: yy = 48 + (n \ 2) * 12
+                    giftCol = _RGB32(175, 65, 68)
+                    If (k + n) Mod 2 = 0 Then giftCol = _RGB32(67, 137, 102)
+                    For hw = 0 To 6
+                        py = Int(hw * 20 / 36)
+                        SpriteLine75 xx + 6 - hw, yy - py, xx + 6 - hw, yy + 8 - py, giftCol, 0
+                        SpriteLine75 xx + 6 + hw, yy - py, xx + 6 + hw, yy + 8 - py, _RGB32(_Red32(giftCol) * .75, _Green32(giftCol) * .75, _Blue32(giftCol) * .75), 0
+                    Next
+                    For py = -3 To 3
+                        hw = 6 - Abs(py) * 2
+                        SpriteLine75 xx + 6 - hw, yy - 3 + py, xx + 6 + hw, yy - 3 + py, giftCol, 0
+                    Next
+                    SpriteLine75 xx + 3, yy - 4, xx + 9, yy - 1, _RGB32(245, 211, 113), 0
+                    SpriteLine75 xx + 9, yy - 4, xx + 3, yy - 1, _RGB32(245, 211, 113), 0
+                    SpriteLine75 xx + 3, yy - 1, xx + 3, yy + 6, _RGB32(245, 211, 113), 0
+                    SpriteLine75 xx + 9, yy - 1, xx + 9, yy + 6, _RGB32(245, 211, 113), 0
+                Next
+            End If
+        Next
+    Next
+    spriteScale75 = 0: _Dest oldDest
+End Sub
+
+
+Sub IsoFace48 (x1 As Long, y1 As Long, x2 As Long, y2 As Long, x3 As Long, y3 As Long, x4 As Long, y4 As Long, faceColor As _Unsigned Long)
+    Dim vx(0 To 3) As Long, vy(0 To 3) As Long
+    Dim scanY As Long, i As Long, j As Long, loY As Long, hiY As Long, hits As Long
+    Dim crossX As Double, leftEdge As Double, rightEdge As Double
+    vx(0) = x1: vy(0) = y1: vx(1) = x2: vy(1) = y2
+    vx(2) = x3: vy(2) = y3: vx(3) = x4: vy(3) = y4
+    If spriteScale75 = 2 Then
+        For i = 0 To 3
+            vx(i) = vx(i) * 2: vy(i) = vy(i) * 2
+        Next
+    End If
+    loY = vy(0): hiY = vy(0)
+    For i = 1 To 3
+        If vy(i) < loY Then loY = vy(i)
+        If vy(i) > hiY Then hiY = vy(i)
+    Next
+    For scanY = loY To hiY
+        hits = 0: leftEdge = 10000: rightEdge = -10000
+        For i = 0 To 3
+            j = (i + 1) Mod 4
+            If vy(i) <> vy(j) Then
+                If (scanY >= vy(i) And scanY <= vy(j)) Or (scanY >= vy(j) And scanY <= vy(i)) Then
+                    crossX = vx(i) + (scanY - vy(i)) * (vx(j) - vx(i)) / (vy(j) - vy(i))
+                    If crossX < leftEdge Then leftEdge = crossX
+                    If crossX > rightEdge Then rightEdge = crossX
+                    hits = hits + 1
+                End If
+            End If
+        Next
+        If hits > 0 Then Line (Int(leftEdge + .5), scanY)-(Int(rightEdge + .5), scanY), faceColor
+    Next
+End Sub
+
+Sub AllocateWorkers49
+    Dim x As Long, y As Long, baseWorkers As Long, remainder As Long, lumberJobs As Long
+    Dim excessWorkers As Long, trimWorkers As Long
+    excessWorkers = powerAlloc + lumberAlloc + candyAlloc + toyAlloc + logisticsAlloc + berryAlloc - elfCount
+    If excessWorkers > 0 Then
+        trimWorkers = lumberAlloc
+        If trimWorkers > excessWorkers Then trimWorkers = excessWorkers
+        lumberAlloc = lumberAlloc - trimWorkers
+        excessWorkers = excessWorkers - trimWorkers
+    End If
+    If excessWorkers > 0 Then
+        trimWorkers = berryAlloc
+        If trimWorkers > excessWorkers Then trimWorkers = excessWorkers
+        berryAlloc = berryAlloc - trimWorkers
+        excessWorkers = excessWorkers - trimWorkers
+    End If
+    If excessWorkers > 0 Then
+        trimWorkers = logisticsAlloc
+        If trimWorkers > excessWorkers Then trimWorkers = excessWorkers
+        logisticsAlloc = logisticsAlloc - trimWorkers
+        excessWorkers = excessWorkers - trimWorkers
+    End If
+    If excessWorkers > 0 Then
+        trimWorkers = toyAlloc
+        If trimWorkers > excessWorkers Then trimWorkers = excessWorkers
+        toyAlloc = toyAlloc - trimWorkers
+        excessWorkers = excessWorkers - trimWorkers
+    End If
+    If excessWorkers > 0 Then
+        trimWorkers = candyAlloc
+        If trimWorkers > excessWorkers Then trimWorkers = excessWorkers
+        candyAlloc = candyAlloc - trimWorkers
+        excessWorkers = excessWorkers - trimWorkers
+    End If
+    If excessWorkers > 0 Then
+        trimWorkers = powerAlloc
+        If trimWorkers > excessWorkers Then trimWorkers = excessWorkers
+        powerAlloc = powerAlloc - trimWorkers
+        excessWorkers = excessWorkers - trimWorkers
+    End If
+    campCount = 0
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            campWorkers(x, y) = 0
+            If terrain_building(x, y) = 2 Then campCount = campCount + 1
+        Next
+    Next
+    lumberJobs = lumberAlloc
+    If lumberJobs > campCount * 5 Then lumberJobs = campCount * 5
+    employedElves = lumberJobs
+    AllocateFactories57
+    AllocateLogistics63
+    AllocatePower113
+    AllocateBerry130
+    If campCount = 0 Then Exit Sub
+    baseWorkers = lumberJobs \ campCount
+    remainder = lumberJobs Mod campCount
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = 2 Then
+                campWorkers(x, y) = baseWorkers
+                If remainder > 0 Then campWorkers(x, y) = baseWorkers + 1: remainder = remainder - 1
+            End If
+        Next
+    Next
+End Sub
+
+Sub DrawBuildingTip49
+    Dim kind As Integer, tx As Long, ty As Long, elapsed As Double
+    Dim titleText As String, detail1 As String, detail2 As String, detail3 As String
+    Dim efficiency As Long, expectedWood As Double
+    If tradeOpen Or auditOpen Or showSettings Or showSchema Or selectedBuild <> 0 Or pickX = 0 Or pickY = 0 Then tipX = 0: tipY = 0: Exit Sub
+    kind = terrain_building(pickX, pickY)
+    If kind = 19 Then kind = 18
+    If kind = 10 Or kind = 11 Then kind = kind - 2
+    If kind = 13 Then kind = 12
+    If kind = 15 Or kind = 16 Then kind = 14
+    If kind = 0 Then tipX = 0: tipY = 0: Exit Sub
+    If tipX <> pickX Or tipY <> pickY Then tipX = pickX: tipY = pickY: tipStamp = Timer: Exit Sub
+    elapsed = Timer - tipStamp
+    If elapsed < 0 Then elapsed = elapsed + 86400
+    If elapsed < .4 Then Exit Sub
+    Select Case kind
+        Case 1
+            titleText = "ELF CABIN"
+            detail1 = "Population: 10"
+            detail2 = "Heating: " + LTrim$(Str$(2 / ec_level)) + " wood/day"
+            detail3 = "Status: Occupied"
+        Case 20
+            titleText = "BERRY PICKER HUT"
+            detail1 = "Workers: " + LTrim$(Str$(berryWorkers(pickX, pickY))) + " / 2"
+            efficiency = berryWorkers(pickX, pickY) * 50
+            detail2 = "Efficiency: " + LTrim$(Str$(efficiency)) + "%"
+            detail3 = "Capacity: " + LTrim$(Str$(berryWorkers(pickX, pickY) / 2)) + " berry/day"
+        Case 18
+            titleText = "POWER PLANT"
+            ty = pickY
+            If terrain_building(pickX, pickY) = 19 Then ty = ty - 1
+            efficiency = powerWorkers(pickX, ty) * 20
+            detail1 = "Workers: " + LTrim$(Str$(powerWorkers(pickX, ty))) + " / 5"
+            detail2 = "Fuel/day: " + LTrim$(Str$(efficiency / 100 / ec_level))
+            detail3 = "Capacity: " + LTrim$(Str$(2 * efficiency / 100)) + " / " + LTrim$(Str$(factoryCount(8) + factoryCount(9))) + " factories"
+        Case 17
+            titleText = "LOVE CABIN"
+            detail1 = "Population: +1 elf/day"
+            detail2 = "Heating: " + LTrim$(Str$(2 / ec_level)) + " wood/day"
+            detail3 = "Workers required: 0"
+        Case 2
+            titleText = "LUMBERJACK"
+            efficiency = campWorkers(pickX, pickY) * 20
+            expectedWood = WOOD_PER_TREE * LUMBER_TREES_PER_DAY * ec_level * efficiency / 100
+            detail1 = "Workers: " + LTrim$(Str$(campWorkers(pickX, pickY))) + " / 5"
+            detail2 = "Efficiency: " + LTrim$(Str$(efficiency)) + "%"
+            detail3 = "Potential wood/day: " + LTrim$(Str$(expectedWood))
+        Case 8, 9
+            tx = pickX
+            If terrain_building(pickX, pickY) >= 10 Then tx = tx - 1
+            titleText = "CANDY FACTORY": If kind = 9 Then titleText = "TOY FACTORY"
+            efficiency = factoryWorkers(tx, pickY) * 10
+            detail1 = "Workers: " + LTrim$(Str$(factoryWorkers(tx, pickY))) + " / 10"
+            detail2 = "Efficiency: " + LTrim$(Str$(efficiency)) + "%"
+            detail3 = "Potential units/day: " + LTrim$(Str$((factoryWorkers(tx, pickY) \ 2) * 2))
+        Case 12, 14
+            titleText = "WAREHOUSE": If kind = 14 Then titleText = "SANTA AIRPORT"
+            tx = pickX - (terrain_building(pickX, pickY) - kind)
+            detail1 = "Workers: " + LTrim$(Str$(factoryWorkers(tx, pickY))) + " / 5"
+            efficiency = factoryWorkers(tx, pickY) * 20
+            detail2 = "Efficiency: " + LTrim$(Str$(efficiency)) + "%"
+            detail3 = "Capacity/day: " + LTrim$(Str$(4 * factoryWorkers(tx, pickY)))
+        Case 7
+            titleText = marketName(marketId(pickX, pickY)) + " Trade Center"
+            detail1 = "Click to trade"
+            detail2 = "Workers required: 0"
+        Case Else
+            titleText = "CENTRAL WAREHOUSE"
+            detail1 = "Wood stock: " + LTrim$(Str$(stockWood))
+            detail2 = "Workers required: 0"
+            detail3 = "Status: Protected"
+    End Select
+    tx = mx + 16: ty = my + 16
+    If tx + 236 >= VIEW_W Then tx = VIEW_W - 237
+    If ty + 96 >= VIEW_H Then ty = VIEW_H - 97
+    _Blend
+    Line (tx, ty)-(tx + 236, ty + 96), _RGBA32(255, 255, 255, 204), BF
+    Line (tx, ty)-(tx + 236, ty + 96), _RGB32(0, 0, 0), B
+    Color _RGB32(39, 72, 101)
+    PrintTransparent tx + 8, ty + 6, titleText
+    Color _RGB32(0, 0, 0)
+    PrintTransparent tx + 8, ty + 26, detail1
+    PrintTransparent tx + 8, ty + 44, detail2
+    PrintTransparent tx + 8, ty + 62, detail3
+    If kind = 20 Or kind = 18 Or kind = 2 Or kind = 8 Or kind = 9 Or kind = 12 Or kind = 14 Then
+        Line (tx + 8, ty + 82)-(tx + 228, ty + 89), _RGB32(155, 170, 180), BF
+        If efficiency > 0 Then Line (tx + 8, ty + 82)-(tx + 8 + Int(220 * efficiency / 100), ty + 89), _RGB32(66, 107, 64), BF
+    End If
+End Sub
+
+Sub ResetTrade50
+    Dim x As Long, y As Long, f As Long, j As Long, oldDest As Long, c As _Unsigned Long
+    If ec_level = .5 Then coins = 7500 Else coins = 5000
+    loanDebt = 0: finalLoanCharge = 0
+    stockSugar = 0: stockMetal = 0: marketCount = 0: tradeOpen = 0: auditOpen = 0: auditDays = 0
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            marketId(x, y) = 0
+        Next
+    Next
+    Restore MarketNames50
+    For x = 1 To 20
+        Read marketName(x)
+    Next
+    auditData(0, 1) = coins: auditData(0, 2) = -1E+30: auditData(0, 3) = 0: auditData(0, 4) = 0
+    auditData(0, 5) = -1E+30: auditData(0, 6) = -1E+30: auditData(0, 7) = -1E+30: auditData(0, 8) = 0
+    auditData(0, 9) = 0: auditData(0, 10) = 0: auditData(0, 11) = 0: auditData(0, 12) = 0: auditData(0, 13) = -1E+30
+    LoadTradeCenter108
+End Sub
+
+Sub CreateTrade50
+    marketCount = marketCount + 1
+    marketId(pickX, pickY) = 21 - marketCount
+    terrain_building(pickX, pickY) = 7
+    marketPrice(21 - marketCount, 1) = Int(5 * (.9 + .2 * Rnd) / ec_level + .5)
+    marketPrice(21 - marketCount, 2) = Int(4 * (.9 + .2 * Rnd) / ec_level + .5)
+    marketPrice(21 - marketCount, 3) = Int(8 * (.9 + .2 * Rnd) / ec_level + .5)
+End Sub
+
+Sub OpenTrade50 (id As Integer)
+    Dim j As Long
+    tradeOpen = id
+    For j = 1 To 3: tradeQty(j) = 0: Next
+End Sub
+
+Function TradeSaldo50&&
+    Dim j As Long, total As _Integer64
+    For j = 1 To 3: total = total - tradeQty(j) * marketPrice(tradeOpen, j): Next
+    TradeSaldo50&& = total
+End Function
+
+Function TradeAcceptHit%
+    TradeAcceptHit% = (mx >= 500 And mx <= 630 And my >= 480 And my <= 508)
+End Function
+
+Sub TradeClick50
+    Dim j As Long, y As Long, st As Long
+    If my >= 340 And my <= 368 Then
+        If finished Then Exit Sub
+        If mx >= 420 And mx <= 550 And loanDebt = 0 Then
+            coins = coins + 1000: loanDebt = 1500: notice = "Loan taken"
+        ElseIf mx >= 565 And mx <= 715 And loanDebt > 0 And coins >= loanDebt Then
+            coins = coins - loanDebt: loanDebt = 0: notice = "Loan repaid"
+        End If
+        Exit Sub
+    End If
+    For j = 1 To 3
+        y = 205 + (j - 1) * 32
+        If my >= y And my <= y + 28 Then
+            If mx >= 420 And mx <= 520 Then tradeQty(j) = tradeQty(j) + 5
+            If mx >= 535 And mx <= 635 Then
+                Select Case j
+                    Case 1: st = stockWood
+                    Case 2: st = stockSugar
+                    Case 3: st = stockMetal
+                End Select
+                If tradeQty(j) >= 5 Or st + tradeQty(j) >= 5 Then tradeQty(j) = tradeQty(j) - 5
+            End If
+        End If
+    Next
+    If my >= 480 And my <= 508 Then
+        If mx >= 650 And mx <= 780 Then tradeOpen = 0: Exit Sub
+        If TradeAcceptHit% Then
+            If tradeQty(1) < 0 And stockWood + tradeQty(1) < 0 Then notice = "Insufficient wood": Exit Sub
+            If stockSugar + tradeQty(2) < 0 Or stockMetal + tradeQty(3) < 0 Then notice = "Insufficient stock": Exit Sub
+            If TradeSaldo50&& < 0 And coins + TradeSaldo50&& < 0 Then notice = "Insufficient funds": Exit Sub
+            coins = coins + TradeSaldo50&&
+            stockWood = stockWood + tradeQty(1): stockSugar = stockSugar + tradeQty(2): stockMetal = stockMetal + tradeQty(3)
+            tradeOpen = 0: notice = "Trade completed"
+        End If
+    End If
+End Sub
+
+Sub DrawTrade50
+    Dim j As Long, y As Long, goods As String, st As Long
+    _Blend
+    Line (105, 100)-(830, 530), _RGBA32(247, 251, 255, 238), BF
+    Line (105, 100)-(830, 530), _RGB32(39, 72, 101), B
+    Color _RGB32(0, 0, 0)
+    PrintTransparent 125, 120, marketName(tradeOpen) + " Trade Center"
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 125, 150, "Funds: " + Money54$(coins)
+    PrintTransparent 125, 180, "GOODS / STOCK / QTY"
+    PrintTransparent 310, 180, "PRICE"
+    PrintTransparent 420, 180, "BUY"
+    PrintTransparent 535, 180, "SELL"
+    PrintTransparent 655, 180, "AMOUNT"
+    For j = 1 To 3
+        y = 205 + (j - 1) * 32
+        Select Case j
+            Case 1: goods = "Wood": st = stockWood
+            Case 2: goods = "Sugar": st = stockSugar
+            Case 3: goods = "Metal": st = stockMetal
+        End Select
+        Color _RGB32(39, 72, 101)
+        PrintTransparent 125, y + 6, goods + " / " + LTrim$(Str$(st)) + " / " + LTrim$(Str$(tradeQty(j)))
+        PrintTransparent 310, y + 6, Money54$(marketPrice(tradeOpen, j))
+        DrawButton 420, y, 520, y + 28, "BUY +5", 0, (mx >= 420 And mx <= 520 And my >= y And my <= y + 28)
+        If tradeQty(j) < 5 And st + tradeQty(j) < 5 Then
+            DrawButton 535, y, 635, y + 28, "SELL -5", 2, 0
+        Else
+            DrawButton 535, y, 635, y + 28, "SELL -5", 0, (mx >= 535 And mx <= 635 And my >= y And my <= y + 28)
+        End If
+        Color _RGB32(39, 72, 101)
+        PrintTransparent 655, y + 6, Money54$(-tradeQty(j) * marketPrice(tradeOpen, j))
+    Next
+    Line (125, 320)-(810, 320), _RGB32(174, 202, 224)
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 125, 346, "Loan 1000"
+    If loanDebt = 0 And finished = 0 Then
+        DrawButton 420, 340, 550, 368, "TAKE +1000", 0, (mx >= 420 And mx <= 550 And my >= 340 And my <= 368)
+    Else
+        DrawButton 420, 340, 550, 368, "TAKE +1000", 2, 0
+    End If
+    If loanDebt > 0 And coins >= loanDebt And finished = 0 Then
+        DrawButton 565, 340, 715, 368, "REPAY -1500", 0, (mx >= 565 And mx <= 715 And my >= 340 And my <= 368)
+    Else
+        DrawButton 565, 340, 715, 368, "REPAY -1500", 2, 0
+    End If
+    Color _RGB32(39, 72, 101)
+    If loanDebt > 0 Then Color _RGB32(155, 35, 45)
+    PrintTransparent 125, 380, "Debt: " + Money54$(loanDebt) + " coins"
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 125, 415, "OPERATION SALDO: " + Money54$(TradeSaldo50&&)
+    PrintTransparent 125, 440, "Final result: " + Money54$(coins + TradeSaldo50&&)
+    DrawButton 500, 480, 630, 508, "ACCEPT", 0, TradeAcceptHit%
+    DrawButton 650, 480, 780, 508, "CANCEL", 0, (mx >= 650 And mx <= 780 And my >= 480 And my <= 508)
+End Sub
+
+Sub RecordAudit50
+    Dim demandWood As Double, demandSugar As Double, demandMetal As Double, demandElves As Double
+    auditDays = gameDay
+    demandWood = (2 * (CountBuilding86&(1) + CountBuilding86&(17)) + 5 * factoryCount(9) + powerCount) / ec_level
+    demandSugar = 5 * factoryCount(8) / ec_level
+    demandMetal = 5 * factoryCount(9) / ec_level
+    demandElves = 2 * berryCount + 5 * powerCount + 5 * campCount + 10 * (factoryCount(8) + factoryCount(9)) + 5 * (logCount(12) + logCount(14))
+    auditData(auditDays, 1) = coins
+    auditData(auditDays, 2) = -1E+30
+    auditData(auditDays, 5) = -1E+30
+    auditData(auditDays, 6) = -1E+30
+    auditData(auditDays, 7) = -1E+30
+    auditData(auditDays, 13) = -1E+30
+    If factoryCount(8) > 0 Then auditData(auditDays, 13) = berryUnits / (10 * factoryCount(8))
+    If demandWood > 0 Then auditData(auditDays, 2) = stockWood / demandWood
+    If demandSugar > 0 Then auditData(auditDays, 5) = stockSugar / demandSugar
+    If demandMetal > 0 Then auditData(auditDays, 6) = stockMetal / demandMetal
+    If demandElves > 0 Then auditData(auditDays, 7) = elfCount / demandElves
+    auditData(auditDays, 3) = employedElves
+    auditData(auditDays, 8) = elfCount - employedElves
+    auditData(auditDays, 4) = 5 * elfCount * CLng(1 / ec_level)
+    If orderCandy > 0 Then
+        auditData(auditDays, 9) = (stockCandy + shippedCandy) / orderCandy
+        auditData(auditDays, 10) = shippedCandy / orderCandy
+    End If
+    If orderToys > 0 Then
+        auditData(auditDays, 11) = (stockToys + shippedToys) / orderToys
+        auditData(auditDays, 12) = shippedToys / orderToys
+    End If
+End Sub
+
+Sub DrawAudit50
+    Dim j As Long, d As Long, x As Long, y As Long, px As Long, py As Long, xx As Long, yy As Long
+    Dim lo As Double, hi As Double, heading As String, v As Double
+    Dim k As Long, idx As Long, firstSeries As Long, lastSeries As Long, prevValid As Integer
+    Dim seriesColor(1 To 13) As _Unsigned Long
+    seriesColor(1) = _RGB32(39, 90, 140): seriesColor(2) = _RGB32(120, 75, 35)
+    seriesColor(3) = _RGB32(35, 125, 70): seriesColor(4) = seriesColor(1)
+    seriesColor(5) = _RGB32(190, 45, 85): seriesColor(6) = _RGB32(95, 105, 120)
+    seriesColor(7) = seriesColor(1): seriesColor(8) = _RGB32(170, 50, 45)
+    seriesColor(9) = _RGB32(220, 120, 150): seriesColor(10) = _RGB32(150, 25, 65)
+    seriesColor(13) = _RGB32(125, 35, 100): seriesColor(11) = _RGB32(100, 170, 220): seriesColor(12) = _RGB32(25, 75, 145)
+    _Blend
+    Line (70, 40)-(870, 650), _RGBA32(247, 251, 255, 238), BF
+    _DontBlend
+    Line (70, 40)-(870, 650), _RGB32(39, 72, 101), B
+    Color _RGB32(39, 72, 101)
+    If finished Then
+        If shippedCandy >= orderCandy And shippedToys >= orderToys Then
+            Color _RGB32(0, 0, 0)
+            PrintTransparent 90, 60, "GAME OVER - YOU SEND ALL GOODS!!!!"
+        Else
+            Color _RGB32(0, 0, 0)
+            PrintTransparent 90, 60, "GAME OVER - YOU LOST......"
+        End If
+    Else
+        Color _RGB32(0, 0, 0)
+        PrintTransparent 90, 60, "FINANCIAL AUDIT - DAILY HISTORY"
+    End If
+    If finished Then
+        Color _RGB32(39, 72, 101)
+        PrintTransparent 90, 82, "Final balance: " + Money54$(coins) + "  |  Loan deducted: " + Money54$(finalLoanCharge)
+    End If
+    For j = 1 To 4
+        x = 95 + ((j - 1) Mod 2) * 380: y = 105 + ((j - 1) \ 2) * 235
+        firstSeries = j: lastSeries = j
+        Select Case j
+            Case 1: heading = "Financial balance (coins)"
+            Case 2: heading = "Resource coverage ratio": lastSeries = 13
+            Case 3: heading = "Employment & unemployment": lastSeries = 8
+            Case 4: heading = "Order fulfillment": firstSeries = 9: lastSeries = 12
+        End Select
+        Color _RGB32(39, 72, 101)
+        PrintTransparent x, y, heading
+        lo = 0: hi = 0
+        If j = 2 Or j = 4 Then hi = 1
+        For k = firstSeries To lastSeries
+            If k = j Or (j = 2 And ((k >= 5 And k <= 7) Or k = 13)) Or (j = 3 And k = 8) Or j = 4 Then
+                For d = 0 To auditDays
+                    v = auditData(d, k)
+                    If v > -1E+29 And j <> 4 Then
+                        If v < lo Then lo = v
+                        If v > hi Then hi = v
+                    End If
+                Next
+            End If
+        Next
+        If hi = lo Then hi = lo + 1
+        Line (x + 50, y + 30)-(x + 345, y + 185), _RGB32(255, 255, 255), BF
+        Line (x + 50, y + 30)-(x + 345, y + 185), _RGB32(130, 155, 175), B
+        If j = 2 Or j = 4 Then
+            PrintTransparent x, y + 30, LTrim$(Str$(Int(hi * 100 + .5) / 100))
+            PrintTransparent x, y + 170, LTrim$(Str$(Int(lo * 100 + .5) / 100))
+        Else
+            PrintTransparent x, y + 30, Money54$(hi)
+            PrintTransparent x, y + 170, Money54$(lo)
+        End If
+        If j = 2 Then
+            yy = y + 185 - Int((1 - lo) * 155 / (hi - lo))
+            For xx = x + 50 To x + 340 Step 10
+                Line (xx, yy)-(xx + 5, yy), _RGB32(120, 120, 120)
+            Next
+        End If
+        For k = firstSeries To lastSeries
+            If k = j Or (j = 2 And ((k >= 5 And k <= 7) Or k = 13)) Or (j = 3 And k = 8) Or j = 4 Then
+                prevValid = 0
+                For d = 0 To auditDays
+                    v = auditData(d, k)
+                    If j = 4 Then
+                        If v > 1 Then v = 1
+                        If v < 0 Then v = 0
+                    End If
+                    If v > -1E+29 Then
+                        xx = x + 50 + Int(d * 295 / 24): yy = y + 185 - Int((v - lo) * 155 / (hi - lo))
+                        If prevValid Then Line (px, py)-(xx, yy), seriesColor(k)
+                        If j <> 4 Then Circle (xx, yy), 2, seriesColor(k)
+                        px = xx: py = yy: prevValid = -1
+                    Else
+                        prevValid = 0
+                    End If
+                Next
+            End If
+        Next
+        ' Draw markers after all curves so overlapping series remain distinguishable.
+        If j = 4 Then
+            For k = 9 To 12
+                For d = 0 To auditDays
+                    v = auditData(d, k)
+                    If v > 1 Then v = 1
+                    If v < 0 Then v = 0
+                    xx = x + 50 + Int(d * 295 / 24): yy = y + 185 - Int(v * 155)
+                    If k <= 10 Then
+                        Line (xx - 4, yy - 4)-(xx + 4, yy + 4), seriesColor(k), B
+                    Else
+                        Circle (xx, yy), 2, seriesColor(k)
+                    End If
+                Next
+            Next
+        End If
+        Color _RGB32(39, 72, 101)
+        PrintTransparent x + 50, y + 190, "0                         24"
+        If j = 2 Then
+            Color seriesColor(2): PrintTransparent x + 50, y + 208, "Wood"
+            Color seriesColor(5): PrintTransparent x + 105, y + 208, "Sugar"
+            Color seriesColor(6): PrintTransparent x + 160, y + 208, "Metal"
+            Color seriesColor(7): PrintTransparent x + 215, y + 208, "Elves"
+            Color seriesColor(13): PrintTransparent x + 270, y + 208, "Berry"
+        ElseIf j = 3 Then
+            Color seriesColor(3): PrintTransparent x + 50, y + 208, "Employed"
+            Color seriesColor(8): PrintTransparent x + 150, y + 208, "Unemployed"
+        ElseIf j = 4 Then
+            Color seriesColor(9): PrintTransparent x + 50, y + 208, "Candy P"
+            Color seriesColor(10): PrintTransparent x + 126, y + 208, "Candy S"
+            Color seriesColor(11): PrintTransparent x + 202, y + 208, "Toys P"
+            Color seriesColor(12): PrintTransparent x + 274, y + 208, "Toys S"
+            Color _RGB32(39, 72, 101): PrintTransparent x + 50, y + 224, "P: Produced  S: Shipped"
+        End If
+    Next
+    Color _RGB32(39, 72, 101)
+    If factoryCount(8) + factoryCount(9) = 0 Then
+        Color _RGB32(110, 110, 110): PrintTransparent 130, 580, "Electricity demand coverage: N/A"
+    Else
+        Color _RGB32(195, 55, 55)
+        If energyCoverage >= .5 Then Color _RGB32(195, 125, 25)
+        If energyCoverage >= 1 Then Color _RGB32(40, 145, 65)
+        PrintTransparent 130, 580, "Electricity demand coverage: " + LTrim$(Str$(Int(energyCoverage * 100 + .5))) + "%"
+    End If
+    Color _RGB32(195, 55, 55)
+    If heatingCoverage >= .6 Then Color _RGB32(195, 125, 25)
+    If heatingCoverage >= 1 Then Color _RGB32(40, 145, 65)
+    PrintTransparent 130, 596, "Heating demand coverage: " + LTrim$(Str$(Int(heatingCoverage * 100 + .5))) + "%"
+    PrintTransparent 130, 612, "Workforce efficiency: " + LTrim$(Str$(Int(workforceEfficiency * 100 + .5))) + "%"
+    Color _RGB32(39, 72, 101)
+    PrintTransparent 130, 628, "Elves lost: " + LTrim$(Str$(elvesLost))
+    DrawButton 690, 600, 820, 628, "ACCEPT", 0, (mx >= 690 And mx <= 820 And my >= 600 And my <= 628)
+End Sub
+
+
+Function Money54$ (value As _Integer64)
+    Money54$ = LTrim$(Str$(value))
+End Function
+
+Function FactorySite57%
+    Dim j As Long, spanX As Long
+    spanX = 2: If selectedBuild = 7 Then spanX = 3
+    If pickX < 1 Or pickX + spanX - 1 > TERRAIN_W Or pickY < 1 Or pickY > TERRAIN_H Then Exit Function
+    For j = 0 To spanX - 1
+        If terrain_building(pickX + j, pickY) Or terrain_wood(pickX + j, pickY) Then Exit Function
+    Next
+    FactorySite57% = -1
+End Function
+
+Sub AllocateFactories57
+    Dim x As Long, y As Long, k As Long, n As Long, remJobs As Long, baseJobs As Long
+    For k = 8 To 9
+        factoryCount(k) = 0
+        For y = 1 To TERRAIN_H
+            For x = 1 To TERRAIN_W
+                If terrain_building(x, y) = k Then factoryCount(k) = factoryCount(k) + 1
+                If k = 8 Then factoryWorkers(x, y) = 0
+            Next
+        Next
+        n = candyAlloc
+        If k = 9 Then n = toyAlloc
+        If n > factoryCount(k) * 10 Then n = factoryCount(k) * 10
+        factoryJobs(k) = n: employedElves = employedElves + n
+        If factoryCount(k) > 0 Then
+            baseJobs = n \ factoryCount(k): remJobs = n Mod factoryCount(k)
+            For y = 1 To TERRAIN_H
+                For x = 1 To TERRAIN_W
+                    If terrain_building(x, y) = k Then
+                        factoryWorkers(x, y) = baseJobs
+                        If remJobs > 0 Then factoryWorkers(x, y) = baseJobs + 1: remJobs = remJobs - 1
+                    End If
+                Next
+            Next
+        End If
+    Next
+End Sub
+
+Sub ProduceFactories57
+    Dim x As Long, y As Long, n As Long, batches As Long, inputCost As Long
+    inputCost = 1 / ec_level
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            n = factoryWorkers(x, y)
+            If terrain_building(x, y) = 8 Then
+                productionCredit(x, y) = productionCredit(x, y) + (n \ 2) * energyCoverage * workforceEfficiency
+                batches = Int(productionCredit(x, y) + .0000001)
+                productionCredit(x, y) = productionCredit(x, y) - batches
+                If batches > stockSugar \ inputCost Then batches = stockSugar \ inputCost
+                If batches > berryUnits \ 2 Then batches = berryUnits \ 2
+                If energyCoverage = 0 Then batches = 0
+                If batches > 0 Then stockSugar = stockSugar - batches * inputCost: stockCandy = stockCandy + batches * 2: berryUnits = berryUnits - batches * 2
+            ElseIf terrain_building(x, y) = 9 Then
+                productionCredit(x, y) = productionCredit(x, y) + (n \ 2) * energyCoverage * workforceEfficiency
+                batches = Int(productionCredit(x, y) + .0000001)
+                productionCredit(x, y) = productionCredit(x, y) - batches
+                If batches > stockWood \ inputCost Then batches = stockWood \ inputCost
+                If batches > stockMetal \ inputCost Then batches = stockMetal \ inputCost
+                If energyCoverage = 0 Then batches = 0
+                If batches > 0 Then stockWood = stockWood - batches * inputCost: stockMetal = stockMetal - batches * inputCost: stockToys = stockToys + batches * 2
+            End If
+        Next
+    Next
+End Sub
+
+Sub BuildFactories57
+    Dim k As Long, f As Long, j As Long, xx As Long, yy As Long, oldDest As Long
+    Dim wallA As _Unsigned Long, wallB As _Unsigned Long, winCol As _Unsigned Long
+    oldDest = _Dest: spriteScale75 = 2
+    For k = 8 To 9
+        For f = 0 To 2
+            If factorySprite(k, f) < -1 Then _FreeImage factorySprite(k, f)
+            factorySprite(k, f) = _NewImage(200, 204, 32)
+            _Dest factorySprite(k, f)
+            _DontBlend
+            SpriteLine75 0, 0, 99, 101, _RGBA32(0, 0, 0, 0), 1
+            wallA = _RGB32(171, 93, 98): wallB = _RGB32(120, 65, 72)
+            If k = 9 Then wallA = _RGB32(130, 155, 158): wallB = _RGB32(76, 105, 112)
+            IsoFace48 5, 38, 67, 72, 67, 98, 5, 64, wallA
+            IsoFace48 67, 72, 95, 56, 95, 82, 67, 98, wallB
+            IsoFace48 5, 38, 33, 22, 95, 56, 67, 72, _RGB32(193, 211, 222)
+            For j = 0 To 5
+                xx = 9 + j * 9: yy = 44 + j * 5
+                winCol = _RGB32(255, 216, 112)
+                If (j + f) Mod 3 = 0 Then winCol = _RGB32(65, 78, 88)
+                IsoFace48 xx, yy, xx + 6, yy + 3, xx + 6, yy + 13, xx, yy + 10, winCol
+            Next
+            For j = 0 To 2
+                xx = 71 + j * 7: yy = 77 - j * 4
+                winCol = _RGB32(255, 216, 112)
+                If (j + f) Mod 3 = 0 Then winCol = _RGB32(65, 78, 88)
+                IsoFace48 xx, yy, xx + 5, yy - 3, xx + 5, yy + 7, xx, yy + 10, winCol
+            Next
+            If k = 9 Then
+                IsoFace48 65, 23, 75, 29, 75, 60, 65, 54, _RGB32(150, 94, 77)
+                IsoFace48 75, 29, 83, 24, 83, 55, 75, 60, _RGB32(102, 65, 55)
+                IsoFace48 65, 23, 73, 18, 83, 24, 75, 29, _RGB32(66, 52, 48)
+                For yy = -4 To 4
+                    xx = Int(Sqr(16 - yy * yy))
+                    SpriteLine75 74 + f * 4 - xx, 12 - f * 3 + yy, 74 + f * 4 + xx, 12 - f * 3 + yy, _RGBA32(150, 165, 175, 128), 0
+                Next
+            End If
+            _Blend
+        Next
+    Next
+    spriteScale75 = 0: _Dest oldDest: _Blend
+End Sub
+
+Sub AllocateLogistics63
+    Dim k As Long, x As Long, y As Long, n As Long, total As Long, remJobs As Long
+    total = logisticsAlloc
+    For k = 12 To 14 Step 2
+        logCount(k) = 0
+        For y = 1 To TERRAIN_H
+            For x = 1 To TERRAIN_W
+                If terrain_building(x, y) = k Then logCount(k) = logCount(k) + 1
+            Next
+        Next
+        n = total \ 2: If k = 12 Then n = (total + 1) \ 2
+        If n > logCount(k) * 5 Then n = logCount(k) * 5
+        logJobs(k) = n: employedElves = employedElves + n
+        If logCount(k) > 0 Then
+            remJobs = n Mod logCount(k)
+            For y = 1 To TERRAIN_H
+                For x = 1 To TERRAIN_W
+                    If terrain_building(x, y) = k Then
+                        factoryWorkers(x, y) = n \ logCount(k)
+                        If remJobs > 0 Then factoryWorkers(x, y) = factoryWorkers(x, y) + 1: remJobs = remJobs - 1
+                    End If
+                Next
+            Next
+        End If
+    Next
+End Sub
+
+Sub Dispatch63
+    Dim capacity As Long, j As Long, x As Long, y As Long, slots As Long
+    Dim preferCandy As Integer, excess As Integer, reward As Long
+    capacity = Int(4 * logJobs(12) * workforceEfficiency)
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = 14 Then
+                slots = Int(4 * factoryWorkers(x, y) * workforceEfficiency)
+                If slots > capacity Then slots = capacity
+                excess = 0
+                For j = 1 To slots
+                    If stockCandy <= 0 And stockToys <= 0 Then Exit For
+                    preferCandy = (j Mod 2 = 1)
+                    ' Fulfil outstanding orders before dispatching surplus.
+                    If stockCandy > 0 And shippedCandy < orderCandy Then
+                        If stockToys <= 0 Or shippedToys >= orderToys Then preferCandy = -1
+                    ElseIf stockToys > 0 And shippedToys < orderToys Then
+                        preferCandy = 0
+                    End If
+                    If stockCandy <= 0 Then preferCandy = 0
+                    If stockToys <= 0 Then preferCandy = -1
+                    If preferCandy Then
+                        If shippedCandy >= orderCandy Then excess = -1
+                        stockCandy = stockCandy - 1: shippedCandy = shippedCandy + 1
+                    Else
+                        If shippedToys >= orderToys Then excess = -1
+                        stockToys = stockToys - 1: shippedToys = shippedToys + 1
+                    End If
+                    capacity = capacity - 1
+                Next
+                reward = 100
+                If excess Then reward = CLng(100 * ec_level * 2)
+                coins = coins + reward
+            End If
+        Next
+    Next
+End Sub
+
+Sub BuildLogistics63
+    Dim k As Long, f As Long, oldDest As Long, j As Long
+    Dim u As Double, v As Double, lx As Long, ly As Long
+    Dim lightColor As _Unsigned Long
+    oldDest = _Dest: spriteScale75 = 2
+    For k = 12 To 16
+        For f = 0 To 2
+            If logSprite(k, f) < -1 Then _FreeImage logSprite(k, f)
+            If k >= 14 Then
+                logSprite(k, f) = _NewImage(576, 656, 32)
+            Else
+                logSprite(k, f) = _NewImage(128, 164, 32)
+            End If
+            _Dest logSprite(k, f): _DontBlend
+            Cls , _RGBA32(0, 0, 0, 0)
+            If k <= 13 Then
+                IsoFace48 4, 43, 32, 59, 32, 76, 4, 60, _RGB32(110, 145, 170)
+                IsoFace48 32, 59, 60, 43, 60, 60, 32, 76, _RGB32(70, 100, 125)
+                IsoFace48 4, 43, 32, 27, 60, 43, 32, 59, _RGB32(195, 210, 220)
+                IsoFace48 10, 49, 25, 57, 25, 71, 10, 63, _RGB32(55, 70, 85)
+                If k = 13 Then SpriteLine75 44, 66, 50, 71, _RGB32(180, 65, 75), 1
+            Else
+                ' Full tile length, 60 percent of tile width. Adjacent ends coincide.
+                IsoFace48 116, 192, 260, 272, 172, 320, 28, 240, _RGB32(80, 84, 94)
+                ' Three equally spaced dashes per tile, aligned across the runway.
+                For j = 0 To 2
+                    u = -.5 + (j + .25) / 3
+                    For ly = 0 To 3
+                        SpriteLine75 144 + u * 144, 256 + u * 80 + ly, 144 + (u + .16) * 144, 256 + (u + .16) * 80 + ly, _RGB32(255, 255, 255), 0
+                    Next
+                Next
+                If k = 14 Then
+                    ' Tower on the side of the runway.
+                    IsoFace48 172, 120, 200, 136, 200, 228, 172, 212, _RGB32(130, 155, 175)
+                    IsoFace48 200, 136, 228, 120, 228, 212, 200, 228, _RGB32(80, 110, 135)
+                    IsoFace48 172, 120, 200, 104, 228, 120, 200, 136, _RGB32(190, 210, 225)
+                End If
+                If k = 14 Or k = 16 Then
+                    u = -.48: If k = 16 Then u = .48
+                    If k = 14 Then
+                        lightColor = _RGB32(255, 225, 40)
+                    Else
+                        lightColor = _RGB32(255, 45, 45)
+                    End If
+                    If f = 0 Then lightColor = _RGB32(75, 75, 75)
+                    For j = 0 To 4
+                        v = -.26 + j * .13
+                        lx = Int(144 + (u - v) * 144 + .5)
+                        ly = Int(256 + (u + v) * 80 + .5)
+                        SpriteLine75 lx, ly, lx + 7, ly + 7, lightColor, 1
+                    Next
+                End If
+            End If
+            _Blend
+        Next
+    Next
+    spriteScale75 = 0: _Dest oldDest: _Blend
+End Sub
+
+Sub SpriteLine75 (x1 As Double, y1 As Double, x2 As Double, y2 As Double, ink As _Unsigned Long, filled As Long)
+    Dim ax As Long, ay As Long, bx As Long, by As Long
+    ax = Int(x1 * 2 + .5): ay = Int(y1 * 2 + .5)
+    bx = Int(x2 * 2 + .5): by = Int(y2 * 2 + .5)
+    If filled Then
+        Line (ax, ay)-(bx + 1, by + 1), ink, BF
+    ElseIf ay = by Then
+        Line (ax, ay)-(bx, by + 1), ink, BF
+    ElseIf ax = bx Then
+        Line (ax, ay)-(bx + 1, by), ink, BF
+    Else
+        Line (ax, ay)-(bx, by), ink
+        Line (ax + 1, ay)-(bx + 1, by), ink
+    End If
+End Sub
+
+
+Sub StartSantaFlights77
+    Dim x As Long, y As Long
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = 14 Then flightAge(x, y) = 0
+        Next
+    Next
+End Sub
+
+Sub AdvanceSantaFlights77 (dt As Double)
+    Dim x As Long, y As Long
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If flightAge(x, y) >= 0 Then
+                flightAge(x, y) = flightAge(x, y) + dt
+                If flightAge(x, y) >= 8 Or terrain_building(x, y) <> 14 Then flightAge(x, y) = -1
+            End If
+        Next
+    Next
+End Sub
+
+Sub BuildSleigh77
+    Dim oldDest As Long, frame As Long
+    oldDest = _Dest
+    spriteScale75 = 0
+    For frame = 0 To 2
+        If sleighSprite(frame) < -1 Then _FreeImage sleighSprite(frame)
+        sleighSprite(frame) = _NewImage(640, 480, 32)
+        _Dest sleighSprite(frame)
+        _DontBlend
+        Cls , _RGBA32(0, 0, 0, 0)
+    If frame = 0 Then
+        IsoFace48 65, 63, 223, 151, 223, 144, 65, 56, _RGB32(170, 132, 43)
+        IsoFace48 230, 147, 223, 151, 223, 144, 230, 140, _RGB32(129, 100, 33)
+        IsoFace48 72, 52, 230, 140, 223, 144, 65, 56, _RGB32(224, 174, 57)
+        IsoFace48 210, 138, 228, 148, 228, 136, 210, 126, _RGB32(170, 132, 43)
+        IsoFace48 235, 144, 228, 148, 228, 136, 235, 132, _RGB32(129, 100, 33)
+        IsoFace48 217, 122, 235, 132, 228, 136, 210, 126, _RGB32(224, 174, 57)
+        IsoFace48 89, 69, 98, 74, 98, 51, 89, 46, _RGB32(136, 100, 30)
+        IsoFace48 105, 70, 98, 74, 98, 51, 105, 47, _RGB32(104, 76, 23)
+        IsoFace48 96, 42, 105, 47, 98, 51, 89, 46, _RGB32(180, 132, 40)
+        IsoFace48 193, 127, 202, 132, 202, 109, 193, 104, _RGB32(136, 100, 30)
+        IsoFace48 209, 128, 202, 132, 202, 109, 209, 105, _RGB32(104, 76, 23)
+        IsoFace48 200, 100, 209, 105, 202, 109, 193, 104, _RGB32(180, 132, 40)
+        IsoFace48 5, 96, 163, 184, 163, 177, 5, 89, _RGB32(170, 132, 43)
+        IsoFace48 170, 180, 163, 184, 163, 177, 170, 173, _RGB32(129, 100, 33)
+        IsoFace48 12, 85, 170, 173, 163, 177, 5, 89, _RGB32(224, 174, 57)
+        IsoFace48 150, 172, 168, 182, 168, 170, 150, 160, _RGB32(170, 132, 43)
+        IsoFace48 175, 178, 168, 182, 168, 170, 175, 166, _RGB32(129, 100, 33)
+        IsoFace48 157, 156, 175, 166, 168, 170, 150, 160, _RGB32(224, 174, 57)
+        IsoFace48 29, 102, 38, 107, 38, 84, 29, 79, _RGB32(136, 100, 30)
+        IsoFace48 45, 104, 38, 107, 38, 84, 45, 81, _RGB32(104, 76, 23)
+        IsoFace48 36, 76, 45, 81, 38, 84, 29, 79, _RGB32(180, 132, 40)
+        IsoFace48 133, 160, 142, 165, 142, 142, 133, 137, _RGB32(136, 100, 30)
+        IsoFace48 149, 161, 142, 165, 142, 142, 149, 138, _RGB32(104, 76, 23)
+        IsoFace48 140, 133, 149, 138, 142, 142, 133, 137, _RGB32(180, 132, 40)
+        IsoFace48 11, 72, 156, 153, 156, 126, 11, 45, _RGB32(142, 24, 34)
+        IsoFace48 223, 116, 156, 153, 156, 126, 223, 89, _RGB32(109, 18, 26)
+        IsoFace48 78, 8, 223, 89, 156, 126, 11, 45, _RGB32(188, 32, 45)
+        IsoFace48 11, 45, 26, 54, 26, 18, 11, 9, _RGB32(167, 34, 41)
+        IsoFace48 93, 17, 26, 54, 26, 18, 93, -19, _RGB32(127, 26, 31)
+        IsoFace48 78, -28, 93, -19, 26, 18, 11, 9, _RGB32(220, 45, 54)
+        IsoFace48 54, 44, 89, 63, 89, 28, 54, 9, _RGB32(39, 98, 57)
+        IsoFace48 127, 42, 89, 63, 89, 28, 127, 7, _RGB32(30, 75, 44)
+        IsoFace48 92, -12, 127, 7, 89, 28, 54, 9, _RGB32(52, 130, 76)
+        IsoFace48 73, 0, 104, 18, 104, 16, 73, -2, _RGB32(185, 158, 49)
+        IsoFace48 111, 14, 104, 18, 104, 16, 111, 12, _RGB32(141, 120, 37)
+        IsoFace48 80, -5, 111, 12, 104, 16, 73, -2, _RGB32(244, 208, 65)
+        IsoFace48 102, 63, 132, 79, 132, 54, 102, 38, _RGB32(50, 85, 134)
+        IsoFace48 161, 63, 132, 79, 132, 54, 161, 38, _RGB32(38, 64, 102)
+        IsoFace48 131, 22, 161, 38, 132, 54, 102, 38, _RGB32(67, 112, 177)
+        IsoFace48 132, 89, 164, 107, 164, 69, 132, 51, _RGB32(157, 26, 34)
+        IsoFace48 196, 89, 164, 107, 164, 69, 196, 51, _RGB32(120, 20, 26)
+        IsoFace48 164, 34, 196, 51, 164, 69, 132, 51, _RGB32(207, 35, 45)
+        Circle (170, 39), 17, _RGB32(245, 215, 180)
+        Paint (170, 39), _RGB32(245, 215, 180), _RGB32(245, 215, 180)
+        Circle (172, 52), 13, _RGB32(250, 250, 250)
+        Paint (172, 52), _RGB32(250, 250, 250), _RGB32(250, 250, 250)
+        IsoFace48 141, 29, 171, 46, 171, 37, 141, 20, _RGB32(155, 22, 34)
+        IsoFace48 201, 29, 171, 46, 171, 37, 201, 20, _RGB32(118, 17, 26)
+        IsoFace48 171, 4, 201, 20, 171, 37, 141, 20, _RGB32(205, 30, 45)
+        Circle (170, 15), 7, _RGB32(255, 255, 255)
+        Paint (170, 15), _RGB32(255, 255, 255), _RGB32(255, 255, 255)
+        IsoFace48 11, 49, 156, 130, 156, 115, 11, 34, _RGB32(164, 30, 38)
+        IsoFace48 163, 126, 156, 130, 156, 115, 163, 111, _RGB32(125, 23, 29)
+        IsoFace48 18, 31, 163, 111, 156, 115, 11, 34, _RGB32(216, 40, 51)
+        Line (210,102)-(597,307), _RGB32(170, 120, 48)
+        Line (176,121)-(563,326), _RGB32(170, 120, 48)
+        IsoFace48 278, 137, 288, 142, 273, 178, 263, 172, _RGB32(110, 69, 41)
+        IsoFace48 257, 181, 269, 187, 269, 180, 257, 174, _RGB32(40, 28, 22)
+        IsoFace48 278, 182, 269, 187, 269, 180, 278, 175, _RGB32(30, 22, 17)
+        IsoFace48 266, 169, 278, 175, 269, 180, 257, 174, _RGB32(53, 38, 30)
+        IsoFace48 339, 170, 349, 176, 364, 228, 354, 223, _RGB32(110, 69, 41)
+        IsoFace48 348, 231, 360, 238, 360, 231, 348, 224, _RGB32(40, 28, 22)
+        IsoFace48 369, 233, 360, 238, 360, 231, 369, 226, _RGB32(30, 22, 17)
+        IsoFace48 357, 219, 369, 226, 360, 231, 348, 224, _RGB32(53, 38, 30)
+        IsoFace48 242, 157, 252, 162, 267, 214, 257, 209, _RGB32(110, 69, 41)
+        IsoFace48 251, 217, 263, 224, 263, 217, 251, 210, _RGB32(40, 28, 22)
+        IsoFace48 272, 219, 263, 224, 263, 217, 272, 212, _RGB32(30, 22, 17)
+        IsoFace48 260, 205, 272, 212, 263, 217, 251, 210, _RGB32(53, 38, 30)
+        IsoFace48 303, 190, 313, 196, 298, 232, 288, 226, _RGB32(110, 69, 41)
+        IsoFace48 282, 234, 294, 241, 294, 234, 282, 227, _RGB32(40, 28, 22)
+        IsoFace48 303, 236, 294, 241, 294, 234, 303, 229, _RGB32(30, 22, 17)
+        IsoFace48 291, 222, 303, 229, 294, 234, 282, 227, _RGB32(53, 38, 30)
+        IsoFace48 229, 162, 320, 213, 320, 181, 229, 130, _RGB32(114, 74, 41)
+        IsoFace48 366, 187, 320, 213, 320, 181, 366, 155, _RGB32(87, 56, 31)
+        IsoFace48 275, 104, 366, 155, 320, 181, 229, 130, _RGB32(151, 98, 55)
+        IsoFace48 302, 171, 325, 183, 325, 149, 302, 137, _RGB32(122, 79, 45)
+        IsoFace48 355, 167, 325, 183, 325, 149, 355, 133, _RGB32(93, 60, 34)
+        IsoFace48 332, 120, 355, 133, 325, 149, 302, 137, _RGB32(161, 105, 60)
+        IsoFace48 313, 152, 350, 172, 350, 150, 313, 130, _RGB32(133, 91, 53)
+        IsoFace48 380, 156, 350, 172, 350, 150, 380, 134, _RGB32(101, 69, 40)
+        IsoFace48 343, 113, 380, 134, 350, 150, 313, 130, _RGB32(175, 120, 70)
+        IsoFace48 347, 165, 357, 171, 357, 159, 347, 153, _RGB32(53, 30, 22)
+        IsoFace48 381, 158, 357, 171, 357, 159, 381, 146, _RGB32(40, 23, 17)
+        IsoFace48 371, 140, 381, 146, 357, 159, 347, 153, _RGB32(70, 40, 30)
+        IsoFace48 294, 192, 302, 197, 302, 170, 294, 165, _RGB32(129, 26, 30)
+        IsoFace48 350, 170, 302, 197, 302, 170, 350, 143, _RGB32(98, 20, 23)
+        IsoFace48 342, 139, 350, 143, 302, 170, 294, 165, _RGB32(170, 35, 40)
+        IsoFace48 233, 126, 248, 135, 248, 125, 233, 116, _RGB32(80, 49, 28)
+        IsoFace48 262, 127, 248, 135, 248, 125, 262, 117, _RGB32(61, 37, 22)
+        IsoFace48 247, 109, 262, 117, 248, 125, 233, 116, _RGB32(106, 65, 38)
+        Line (345,123)-(342,90), _RGB32(94, 61, 37)
+        Line (343,105)-(330,85), _RGB32(94, 61, 37)
+        Line (343,100)-(355,91), _RGB32(94, 61, 37)
+        Line (325,134)-(322,101), _RGB32(94, 61, 37)
+        Line (323,116)-(310,97), _RGB32(94, 61, 37)
+        Line (323,111)-(335,102), _RGB32(94, 61, 37)
+        Circle (335, 151), 3, _RGB32(30, 25, 20)
+        Paint (335, 151), _RGB32(30, 25, 20), _RGB32(30, 25, 20)
+        IsoFace48 451, 233, 461, 238, 446, 274, 436, 268, _RGB32(110, 69, 41)
+        IsoFace48 430, 277, 442, 283, 442, 276, 430, 270, _RGB32(40, 28, 22)
+        IsoFace48 451, 278, 442, 283, 442, 276, 451, 271, _RGB32(30, 22, 17)
+        IsoFace48 439, 265, 451, 271, 442, 276, 430, 270, _RGB32(53, 38, 30)
+        IsoFace48 512, 267, 522, 272, 537, 324, 527, 319, _RGB32(110, 69, 41)
+        IsoFace48 521, 327, 533, 334, 533, 327, 521, 320, _RGB32(40, 28, 22)
+        IsoFace48 542, 329, 533, 334, 533, 327, 542, 322, _RGB32(30, 22, 17)
+        IsoFace48 530, 315, 542, 322, 533, 327, 521, 320, _RGB32(53, 38, 30)
+        IsoFace48 415, 253, 425, 258, 440, 311, 430, 305, _RGB32(110, 69, 41)
+        IsoFace48 424, 313, 436, 320, 436, 313, 424, 306, _RGB32(40, 28, 22)
+        IsoFace48 445, 315, 436, 320, 436, 313, 445, 308, _RGB32(30, 22, 17)
+        IsoFace48 433, 301, 445, 308, 436, 313, 424, 306, _RGB32(53, 38, 30)
+        IsoFace48 476, 287, 486, 292, 471, 328, 461, 322, _RGB32(110, 69, 41)
+        IsoFace48 455, 331, 467, 337, 467, 330, 455, 324, _RGB32(40, 28, 22)
+        IsoFace48 476, 332, 467, 337, 467, 330, 476, 325, _RGB32(30, 22, 17)
+        IsoFace48 464, 319, 476, 325, 467, 330, 455, 324, _RGB32(53, 38, 30)
+        IsoFace48 402, 258, 493, 309, 493, 277, 402, 226, _RGB32(114, 74, 41)
+        IsoFace48 539, 283, 493, 309, 493, 277, 539, 251, _RGB32(87, 56, 31)
+        IsoFace48 448, 201, 539, 251, 493, 277, 402, 226, _RGB32(151, 98, 55)
+        IsoFace48 475, 267, 498, 280, 498, 246, 475, 233, _RGB32(122, 79, 45)
+        IsoFace48 528, 263, 498, 280, 498, 246, 528, 229, _RGB32(93, 60, 34)
+        IsoFace48 505, 216, 528, 229, 498, 246, 475, 233, _RGB32(161, 105, 60)
+        IsoFace48 486, 248, 523, 268, 523, 246, 486, 226, _RGB32(133, 91, 53)
+        IsoFace48 553, 252, 523, 268, 523, 246, 553, 230, _RGB32(101, 69, 40)
+        IsoFace48 516, 209, 553, 230, 523, 246, 486, 226, _RGB32(175, 120, 70)
+        IsoFace48 520, 261, 530, 267, 530, 255, 520, 249, _RGB32(53, 30, 22)
+        IsoFace48 554, 254, 530, 267, 530, 255, 554, 242, _RGB32(40, 23, 17)
+        IsoFace48 544, 236, 554, 242, 530, 255, 520, 249, _RGB32(70, 40, 30)
+        IsoFace48 467, 288, 475, 293, 475, 266, 467, 261, _RGB32(129, 26, 30)
+        IsoFace48 523, 266, 475, 293, 475, 266, 523, 239, _RGB32(98, 20, 23)
+        IsoFace48 515, 235, 523, 239, 475, 266, 467, 261, _RGB32(170, 35, 40)
+        IsoFace48 406, 223, 421, 231, 421, 221, 406, 213, _RGB32(80, 49, 28)
+        IsoFace48 435, 223, 421, 231, 421, 221, 435, 213, _RGB32(61, 37, 22)
+        IsoFace48 420, 205, 435, 213, 421, 221, 406, 213, _RGB32(106, 65, 38)
+        Line (518,219)-(515,186), _RGB32(94, 61, 37)
+        Line (516,201)-(503,182), _RGB32(94, 61, 37)
+        Line (516,196)-(528,187), _RGB32(94, 61, 37)
+        Line (498,230)-(495,197), _RGB32(94, 61, 37)
+        Line (496,212)-(483,193), _RGB32(94, 61, 37)
+        Line (496,207)-(508,199), _RGB32(94, 61, 37)
+        Circle (508, 247), 3, _RGB32(30, 25, 20)
+        Paint (508, 247), _RGB32(30, 25, 20), _RGB32(30, 25, 20)
+    End If
+    If frame = 1 Then
+        IsoFace48 65, 63, 223, 151, 223, 144, 65, 56, _RGB32(170, 132, 43)
+        IsoFace48 230, 147, 223, 151, 223, 144, 230, 140, _RGB32(129, 100, 33)
+        IsoFace48 72, 52, 230, 140, 223, 144, 65, 56, _RGB32(224, 174, 57)
+        IsoFace48 210, 138, 228, 148, 228, 136, 210, 126, _RGB32(170, 132, 43)
+        IsoFace48 235, 144, 228, 148, 228, 136, 235, 132, _RGB32(129, 100, 33)
+        IsoFace48 217, 122, 235, 132, 228, 136, 210, 126, _RGB32(224, 174, 57)
+        IsoFace48 89, 69, 98, 74, 98, 51, 89, 46, _RGB32(136, 100, 30)
+        IsoFace48 105, 70, 98, 74, 98, 51, 105, 47, _RGB32(104, 76, 23)
+        IsoFace48 96, 42, 105, 47, 98, 51, 89, 46, _RGB32(180, 132, 40)
+        IsoFace48 193, 127, 202, 132, 202, 109, 193, 104, _RGB32(136, 100, 30)
+        IsoFace48 209, 128, 202, 132, 202, 109, 209, 105, _RGB32(104, 76, 23)
+        IsoFace48 200, 100, 209, 105, 202, 109, 193, 104, _RGB32(180, 132, 40)
+        IsoFace48 5, 96, 163, 184, 163, 177, 5, 89, _RGB32(170, 132, 43)
+        IsoFace48 170, 180, 163, 184, 163, 177, 170, 173, _RGB32(129, 100, 33)
+        IsoFace48 12, 85, 170, 173, 163, 177, 5, 89, _RGB32(224, 174, 57)
+        IsoFace48 150, 172, 168, 182, 168, 170, 150, 160, _RGB32(170, 132, 43)
+        IsoFace48 175, 178, 168, 182, 168, 170, 175, 166, _RGB32(129, 100, 33)
+        IsoFace48 157, 156, 175, 166, 168, 170, 150, 160, _RGB32(224, 174, 57)
+        IsoFace48 29, 102, 38, 107, 38, 84, 29, 79, _RGB32(136, 100, 30)
+        IsoFace48 45, 104, 38, 107, 38, 84, 45, 81, _RGB32(104, 76, 23)
+        IsoFace48 36, 76, 45, 81, 38, 84, 29, 79, _RGB32(180, 132, 40)
+        IsoFace48 133, 160, 142, 165, 142, 142, 133, 137, _RGB32(136, 100, 30)
+        IsoFace48 149, 161, 142, 165, 142, 142, 149, 138, _RGB32(104, 76, 23)
+        IsoFace48 140, 133, 149, 138, 142, 142, 133, 137, _RGB32(180, 132, 40)
+        IsoFace48 11, 72, 156, 153, 156, 126, 11, 45, _RGB32(142, 24, 34)
+        IsoFace48 223, 116, 156, 153, 156, 126, 223, 89, _RGB32(109, 18, 26)
+        IsoFace48 78, 8, 223, 89, 156, 126, 11, 45, _RGB32(188, 32, 45)
+        IsoFace48 11, 45, 26, 54, 26, 18, 11, 9, _RGB32(167, 34, 41)
+        IsoFace48 93, 17, 26, 54, 26, 18, 93, -19, _RGB32(127, 26, 31)
+        IsoFace48 78, -28, 93, -19, 26, 18, 11, 9, _RGB32(220, 45, 54)
+        IsoFace48 54, 44, 89, 63, 89, 28, 54, 9, _RGB32(39, 98, 57)
+        IsoFace48 127, 42, 89, 63, 89, 28, 127, 7, _RGB32(30, 75, 44)
+        IsoFace48 92, -12, 127, 7, 89, 28, 54, 9, _RGB32(52, 130, 76)
+        IsoFace48 73, 0, 104, 18, 104, 16, 73, -2, _RGB32(185, 158, 49)
+        IsoFace48 111, 14, 104, 18, 104, 16, 111, 12, _RGB32(141, 120, 37)
+        IsoFace48 80, -5, 111, 12, 104, 16, 73, -2, _RGB32(244, 208, 65)
+        IsoFace48 102, 63, 132, 79, 132, 54, 102, 38, _RGB32(50, 85, 134)
+        IsoFace48 161, 63, 132, 79, 132, 54, 161, 38, _RGB32(38, 64, 102)
+        IsoFace48 131, 22, 161, 38, 132, 54, 102, 38, _RGB32(67, 112, 177)
+        IsoFace48 132, 89, 164, 107, 164, 69, 132, 51, _RGB32(157, 26, 34)
+        IsoFace48 196, 89, 164, 107, 164, 69, 196, 51, _RGB32(120, 20, 26)
+        IsoFace48 164, 34, 196, 51, 164, 69, 132, 51, _RGB32(207, 35, 45)
+        Circle (170, 39), 17, _RGB32(245, 215, 180)
+        Paint (170, 39), _RGB32(245, 215, 180), _RGB32(245, 215, 180)
+        Circle (172, 52), 13, _RGB32(250, 250, 250)
+        Paint (172, 52), _RGB32(250, 250, 250), _RGB32(250, 250, 250)
+        IsoFace48 141, 29, 171, 46, 171, 37, 141, 20, _RGB32(155, 22, 34)
+        IsoFace48 201, 29, 171, 46, 171, 37, 201, 20, _RGB32(118, 17, 26)
+        IsoFace48 171, 4, 201, 20, 171, 37, 141, 20, _RGB32(205, 30, 45)
+        Circle (170, 15), 7, _RGB32(255, 255, 255)
+        Paint (170, 15), _RGB32(255, 255, 255), _RGB32(255, 255, 255)
+        IsoFace48 11, 49, 156, 130, 156, 115, 11, 34, _RGB32(164, 30, 38)
+        IsoFace48 163, 126, 156, 130, 156, 115, 163, 111, _RGB32(125, 23, 29)
+        IsoFace48 18, 31, 163, 111, 156, 115, 11, 34, _RGB32(216, 40, 51)
+        Line (210,102)-(597,307), _RGB32(170, 120, 48)
+        Line (176,121)-(563,326), _RGB32(170, 120, 48)
+        IsoFace48 278, 137, 288, 142, 288, 186, 278, 181, _RGB32(110, 69, 41)
+        IsoFace48 272, 189, 284, 196, 284, 189, 272, 182, _RGB32(40, 28, 22)
+        IsoFace48 293, 191, 284, 196, 284, 189, 293, 184, _RGB32(30, 22, 17)
+        IsoFace48 281, 177, 293, 184, 284, 189, 272, 182, _RGB32(53, 38, 30)
+        IsoFace48 339, 170, 349, 176, 349, 220, 339, 214, _RGB32(110, 69, 41)
+        IsoFace48 333, 223, 345, 229, 345, 222, 333, 216, _RGB32(40, 28, 22)
+        IsoFace48 354, 224, 345, 229, 345, 222, 354, 217, _RGB32(30, 22, 17)
+        IsoFace48 342, 211, 354, 217, 345, 222, 333, 216, _RGB32(53, 38, 30)
+        IsoFace48 242, 157, 252, 162, 252, 206, 242, 201, _RGB32(110, 69, 41)
+        IsoFace48 236, 209, 248, 216, 248, 209, 236, 202, _RGB32(40, 28, 22)
+        IsoFace48 257, 211, 248, 216, 248, 209, 257, 204, _RGB32(30, 22, 17)
+        IsoFace48 245, 197, 257, 204, 248, 209, 236, 202, _RGB32(53, 38, 30)
+        IsoFace48 303, 190, 313, 196, 313, 240, 303, 234, _RGB32(110, 69, 41)
+        IsoFace48 297, 243, 309, 249, 309, 242, 297, 236, _RGB32(40, 28, 22)
+        IsoFace48 318, 244, 309, 249, 309, 242, 318, 237, _RGB32(30, 22, 17)
+        IsoFace48 306, 231, 318, 237, 309, 242, 297, 236, _RGB32(53, 38, 30)
+        IsoFace48 229, 162, 320, 213, 320, 181, 229, 130, _RGB32(114, 74, 41)
+        IsoFace48 366, 187, 320, 213, 320, 181, 366, 155, _RGB32(87, 56, 31)
+        IsoFace48 275, 104, 366, 155, 320, 181, 229, 130, _RGB32(151, 98, 55)
+        IsoFace48 302, 171, 325, 183, 325, 149, 302, 137, _RGB32(122, 79, 45)
+        IsoFace48 355, 167, 325, 183, 325, 149, 355, 133, _RGB32(93, 60, 34)
+        IsoFace48 332, 120, 355, 133, 325, 149, 302, 137, _RGB32(161, 105, 60)
+        IsoFace48 313, 152, 350, 172, 350, 150, 313, 130, _RGB32(133, 91, 53)
+        IsoFace48 380, 156, 350, 172, 350, 150, 380, 134, _RGB32(101, 69, 40)
+        IsoFace48 343, 113, 380, 134, 350, 150, 313, 130, _RGB32(175, 120, 70)
+        IsoFace48 347, 165, 357, 171, 357, 159, 347, 153, _RGB32(53, 30, 22)
+        IsoFace48 381, 158, 357, 171, 357, 159, 381, 146, _RGB32(40, 23, 17)
+        IsoFace48 371, 140, 381, 146, 357, 159, 347, 153, _RGB32(70, 40, 30)
+        IsoFace48 294, 192, 302, 197, 302, 170, 294, 165, _RGB32(129, 26, 30)
+        IsoFace48 350, 170, 302, 197, 302, 170, 350, 143, _RGB32(98, 20, 23)
+        IsoFace48 342, 139, 350, 143, 302, 170, 294, 165, _RGB32(170, 35, 40)
+        IsoFace48 233, 126, 248, 135, 248, 125, 233, 116, _RGB32(80, 49, 28)
+        IsoFace48 262, 127, 248, 135, 248, 125, 262, 117, _RGB32(61, 37, 22)
+        IsoFace48 247, 109, 262, 117, 248, 125, 233, 116, _RGB32(106, 65, 38)
+        Line (345,123)-(342,90), _RGB32(94, 61, 37)
+        Line (343,105)-(330,85), _RGB32(94, 61, 37)
+        Line (343,100)-(355,91), _RGB32(94, 61, 37)
+        Line (325,134)-(322,101), _RGB32(94, 61, 37)
+        Line (323,116)-(310,97), _RGB32(94, 61, 37)
+        Line (323,111)-(335,102), _RGB32(94, 61, 37)
+        Circle (335, 151), 3, _RGB32(30, 25, 20)
+        Paint (335, 151), _RGB32(30, 25, 20), _RGB32(30, 25, 20)
+        IsoFace48 451, 233, 461, 238, 461, 282, 451, 277, _RGB32(110, 69, 41)
+        IsoFace48 445, 285, 457, 292, 457, 285, 445, 278, _RGB32(40, 28, 22)
+        IsoFace48 466, 287, 457, 292, 457, 285, 466, 280, _RGB32(30, 22, 17)
+        IsoFace48 454, 273, 466, 280, 457, 285, 445, 278, _RGB32(53, 38, 30)
+        IsoFace48 512, 267, 522, 272, 522, 316, 512, 311, _RGB32(110, 69, 41)
+        IsoFace48 506, 319, 518, 326, 518, 319, 506, 312, _RGB32(40, 28, 22)
+        IsoFace48 527, 321, 518, 326, 518, 319, 527, 314, _RGB32(30, 22, 17)
+        IsoFace48 515, 307, 527, 314, 518, 319, 506, 312, _RGB32(53, 38, 30)
+        IsoFace48 415, 253, 425, 258, 425, 302, 415, 297, _RGB32(110, 69, 41)
+        IsoFace48 409, 305, 421, 312, 421, 305, 409, 298, _RGB32(40, 28, 22)
+        IsoFace48 430, 307, 421, 312, 421, 305, 430, 300, _RGB32(30, 22, 17)
+        IsoFace48 418, 293, 430, 300, 421, 305, 409, 298, _RGB32(53, 38, 30)
+        IsoFace48 476, 287, 486, 292, 486, 336, 476, 331, _RGB32(110, 69, 41)
+        IsoFace48 470, 339, 482, 346, 482, 339, 470, 332, _RGB32(40, 28, 22)
+        IsoFace48 491, 341, 482, 346, 482, 339, 491, 334, _RGB32(30, 22, 17)
+        IsoFace48 479, 327, 491, 334, 482, 339, 470, 332, _RGB32(53, 38, 30)
+        IsoFace48 402, 258, 493, 309, 493, 277, 402, 226, _RGB32(114, 74, 41)
+        IsoFace48 539, 283, 493, 309, 493, 277, 539, 251, _RGB32(87, 56, 31)
+        IsoFace48 448, 201, 539, 251, 493, 277, 402, 226, _RGB32(151, 98, 55)
+        IsoFace48 475, 267, 498, 280, 498, 246, 475, 233, _RGB32(122, 79, 45)
+        IsoFace48 528, 263, 498, 280, 498, 246, 528, 229, _RGB32(93, 60, 34)
+        IsoFace48 505, 216, 528, 229, 498, 246, 475, 233, _RGB32(161, 105, 60)
+        IsoFace48 486, 248, 523, 268, 523, 246, 486, 226, _RGB32(133, 91, 53)
+        IsoFace48 553, 252, 523, 268, 523, 246, 553, 230, _RGB32(101, 69, 40)
+        IsoFace48 516, 209, 553, 230, 523, 246, 486, 226, _RGB32(175, 120, 70)
+        IsoFace48 520, 261, 530, 267, 530, 255, 520, 249, _RGB32(53, 30, 22)
+        IsoFace48 554, 254, 530, 267, 530, 255, 554, 242, _RGB32(40, 23, 17)
+        IsoFace48 544, 236, 554, 242, 530, 255, 520, 249, _RGB32(70, 40, 30)
+        IsoFace48 467, 288, 475, 293, 475, 266, 467, 261, _RGB32(129, 26, 30)
+        IsoFace48 523, 266, 475, 293, 475, 266, 523, 239, _RGB32(98, 20, 23)
+        IsoFace48 515, 235, 523, 239, 475, 266, 467, 261, _RGB32(170, 35, 40)
+        IsoFace48 406, 223, 421, 231, 421, 221, 406, 213, _RGB32(80, 49, 28)
+        IsoFace48 435, 223, 421, 231, 421, 221, 435, 213, _RGB32(61, 37, 22)
+        IsoFace48 420, 205, 435, 213, 421, 221, 406, 213, _RGB32(106, 65, 38)
+        Line (518,219)-(515,186), _RGB32(94, 61, 37)
+        Line (516,201)-(503,182), _RGB32(94, 61, 37)
+        Line (516,196)-(528,187), _RGB32(94, 61, 37)
+        Line (498,230)-(495,197), _RGB32(94, 61, 37)
+        Line (496,212)-(483,193), _RGB32(94, 61, 37)
+        Line (496,207)-(508,199), _RGB32(94, 61, 37)
+        Circle (508, 247), 3, _RGB32(30, 25, 20)
+        Paint (508, 247), _RGB32(30, 25, 20), _RGB32(30, 25, 20)
+    End If
+    If frame = 2 Then
+        IsoFace48 65, 63, 223, 151, 223, 144, 65, 56, _RGB32(170, 132, 43)
+        IsoFace48 230, 147, 223, 151, 223, 144, 230, 140, _RGB32(129, 100, 33)
+        IsoFace48 72, 52, 230, 140, 223, 144, 65, 56, _RGB32(224, 174, 57)
+        IsoFace48 210, 138, 228, 148, 228, 136, 210, 126, _RGB32(170, 132, 43)
+        IsoFace48 235, 144, 228, 148, 228, 136, 235, 132, _RGB32(129, 100, 33)
+        IsoFace48 217, 122, 235, 132, 228, 136, 210, 126, _RGB32(224, 174, 57)
+        IsoFace48 89, 69, 98, 74, 98, 51, 89, 46, _RGB32(136, 100, 30)
+        IsoFace48 105, 70, 98, 74, 98, 51, 105, 47, _RGB32(104, 76, 23)
+        IsoFace48 96, 42, 105, 47, 98, 51, 89, 46, _RGB32(180, 132, 40)
+        IsoFace48 193, 127, 202, 132, 202, 109, 193, 104, _RGB32(136, 100, 30)
+        IsoFace48 209, 128, 202, 132, 202, 109, 209, 105, _RGB32(104, 76, 23)
+        IsoFace48 200, 100, 209, 105, 202, 109, 193, 104, _RGB32(180, 132, 40)
+        IsoFace48 5, 96, 163, 184, 163, 177, 5, 89, _RGB32(170, 132, 43)
+        IsoFace48 170, 180, 163, 184, 163, 177, 170, 173, _RGB32(129, 100, 33)
+        IsoFace48 12, 85, 170, 173, 163, 177, 5, 89, _RGB32(224, 174, 57)
+        IsoFace48 150, 172, 168, 182, 168, 170, 150, 160, _RGB32(170, 132, 43)
+        IsoFace48 175, 178, 168, 182, 168, 170, 175, 166, _RGB32(129, 100, 33)
+        IsoFace48 157, 156, 175, 166, 168, 170, 150, 160, _RGB32(224, 174, 57)
+        IsoFace48 29, 102, 38, 107, 38, 84, 29, 79, _RGB32(136, 100, 30)
+        IsoFace48 45, 104, 38, 107, 38, 84, 45, 81, _RGB32(104, 76, 23)
+        IsoFace48 36, 76, 45, 81, 38, 84, 29, 79, _RGB32(180, 132, 40)
+        IsoFace48 133, 160, 142, 165, 142, 142, 133, 137, _RGB32(136, 100, 30)
+        IsoFace48 149, 161, 142, 165, 142, 142, 149, 138, _RGB32(104, 76, 23)
+        IsoFace48 140, 133, 149, 138, 142, 142, 133, 137, _RGB32(180, 132, 40)
+        IsoFace48 11, 72, 156, 153, 156, 126, 11, 45, _RGB32(142, 24, 34)
+        IsoFace48 223, 116, 156, 153, 156, 126, 223, 89, _RGB32(109, 18, 26)
+        IsoFace48 78, 8, 223, 89, 156, 126, 11, 45, _RGB32(188, 32, 45)
+        IsoFace48 11, 45, 26, 54, 26, 18, 11, 9, _RGB32(167, 34, 41)
+        IsoFace48 93, 17, 26, 54, 26, 18, 93, -19, _RGB32(127, 26, 31)
+        IsoFace48 78, -28, 93, -19, 26, 18, 11, 9, _RGB32(220, 45, 54)
+        IsoFace48 54, 44, 89, 63, 89, 28, 54, 9, _RGB32(39, 98, 57)
+        IsoFace48 127, 42, 89, 63, 89, 28, 127, 7, _RGB32(30, 75, 44)
+        IsoFace48 92, -12, 127, 7, 89, 28, 54, 9, _RGB32(52, 130, 76)
+        IsoFace48 73, 0, 104, 18, 104, 16, 73, -2, _RGB32(185, 158, 49)
+        IsoFace48 111, 14, 104, 18, 104, 16, 111, 12, _RGB32(141, 120, 37)
+        IsoFace48 80, -5, 111, 12, 104, 16, 73, -2, _RGB32(244, 208, 65)
+        IsoFace48 102, 63, 132, 79, 132, 54, 102, 38, _RGB32(50, 85, 134)
+        IsoFace48 161, 63, 132, 79, 132, 54, 161, 38, _RGB32(38, 64, 102)
+        IsoFace48 131, 22, 161, 38, 132, 54, 102, 38, _RGB32(67, 112, 177)
+        IsoFace48 132, 89, 164, 107, 164, 69, 132, 51, _RGB32(157, 26, 34)
+        IsoFace48 196, 89, 164, 107, 164, 69, 196, 51, _RGB32(120, 20, 26)
+        IsoFace48 164, 34, 196, 51, 164, 69, 132, 51, _RGB32(207, 35, 45)
+        Circle (170, 39), 17, _RGB32(245, 215, 180)
+        Paint (170, 39), _RGB32(245, 215, 180), _RGB32(245, 215, 180)
+        Circle (172, 52), 13, _RGB32(250, 250, 250)
+        Paint (172, 52), _RGB32(250, 250, 250), _RGB32(250, 250, 250)
+        IsoFace48 141, 29, 171, 46, 171, 37, 141, 20, _RGB32(155, 22, 34)
+        IsoFace48 201, 29, 171, 46, 171, 37, 201, 20, _RGB32(118, 17, 26)
+        IsoFace48 171, 4, 201, 20, 171, 37, 141, 20, _RGB32(205, 30, 45)
+        Circle (170, 15), 7, _RGB32(255, 255, 255)
+        Paint (170, 15), _RGB32(255, 255, 255), _RGB32(255, 255, 255)
+        IsoFace48 11, 49, 156, 130, 156, 115, 11, 34, _RGB32(164, 30, 38)
+        IsoFace48 163, 126, 156, 130, 156, 115, 163, 111, _RGB32(125, 23, 29)
+        IsoFace48 18, 31, 163, 111, 156, 115, 11, 34, _RGB32(216, 40, 51)
+        Line (210,102)-(597,307), _RGB32(170, 120, 48)
+        Line (176,121)-(563,326), _RGB32(170, 120, 48)
+        IsoFace48 278, 137, 288, 142, 303, 194, 293, 189, _RGB32(110, 69, 41)
+        IsoFace48 287, 197, 299, 204, 299, 197, 287, 190, _RGB32(40, 28, 22)
+        IsoFace48 308, 199, 299, 204, 299, 197, 308, 192, _RGB32(30, 22, 17)
+        IsoFace48 296, 185, 308, 192, 299, 197, 287, 190, _RGB32(53, 38, 30)
+        IsoFace48 339, 170, 349, 176, 334, 212, 324, 206, _RGB32(110, 69, 41)
+        IsoFace48 318, 214, 330, 221, 330, 214, 318, 207, _RGB32(40, 28, 22)
+        IsoFace48 339, 216, 330, 221, 330, 214, 339, 209, _RGB32(30, 22, 17)
+        IsoFace48 327, 202, 339, 209, 330, 214, 318, 207, _RGB32(53, 38, 30)
+        IsoFace48 242, 157, 252, 162, 237, 198, 227, 192, _RGB32(110, 69, 41)
+        IsoFace48 221, 201, 233, 207, 233, 200, 221, 194, _RGB32(40, 28, 22)
+        IsoFace48 242, 202, 233, 207, 233, 200, 242, 195, _RGB32(30, 22, 17)
+        IsoFace48 230, 189, 242, 195, 233, 200, 221, 194, _RGB32(53, 38, 30)
+        IsoFace48 303, 190, 313, 196, 328, 248, 318, 243, _RGB32(110, 69, 41)
+        IsoFace48 312, 251, 324, 258, 324, 251, 312, 244, _RGB32(40, 28, 22)
+        IsoFace48 333, 253, 324, 258, 324, 251, 333, 246, _RGB32(30, 22, 17)
+        IsoFace48 321, 239, 333, 246, 324, 251, 312, 244, _RGB32(53, 38, 30)
+        IsoFace48 229, 162, 320, 213, 320, 181, 229, 130, _RGB32(114, 74, 41)
+        IsoFace48 366, 187, 320, 213, 320, 181, 366, 155, _RGB32(87, 56, 31)
+        IsoFace48 275, 104, 366, 155, 320, 181, 229, 130, _RGB32(151, 98, 55)
+        IsoFace48 302, 171, 325, 183, 325, 149, 302, 137, _RGB32(122, 79, 45)
+        IsoFace48 355, 167, 325, 183, 325, 149, 355, 133, _RGB32(93, 60, 34)
+        IsoFace48 332, 120, 355, 133, 325, 149, 302, 137, _RGB32(161, 105, 60)
+        IsoFace48 313, 152, 350, 172, 350, 150, 313, 130, _RGB32(133, 91, 53)
+        IsoFace48 380, 156, 350, 172, 350, 150, 380, 134, _RGB32(101, 69, 40)
+        IsoFace48 343, 113, 380, 134, 350, 150, 313, 130, _RGB32(175, 120, 70)
+        IsoFace48 347, 165, 357, 171, 357, 159, 347, 153, _RGB32(53, 30, 22)
+        IsoFace48 381, 158, 357, 171, 357, 159, 381, 146, _RGB32(40, 23, 17)
+        IsoFace48 371, 140, 381, 146, 357, 159, 347, 153, _RGB32(70, 40, 30)
+        IsoFace48 294, 192, 302, 197, 302, 170, 294, 165, _RGB32(129, 26, 30)
+        IsoFace48 350, 170, 302, 197, 302, 170, 350, 143, _RGB32(98, 20, 23)
+        IsoFace48 342, 139, 350, 143, 302, 170, 294, 165, _RGB32(170, 35, 40)
+        IsoFace48 233, 126, 248, 135, 248, 125, 233, 116, _RGB32(80, 49, 28)
+        IsoFace48 262, 127, 248, 135, 248, 125, 262, 117, _RGB32(61, 37, 22)
+        IsoFace48 247, 109, 262, 117, 248, 125, 233, 116, _RGB32(106, 65, 38)
+        Line (345,123)-(342,90), _RGB32(94, 61, 37)
+        Line (343,105)-(330,85), _RGB32(94, 61, 37)
+        Line (343,100)-(355,91), _RGB32(94, 61, 37)
+        Line (325,134)-(322,101), _RGB32(94, 61, 37)
+        Line (323,116)-(310,97), _RGB32(94, 61, 37)
+        Line (323,111)-(335,102), _RGB32(94, 61, 37)
+        Circle (335, 151), 3, _RGB32(30, 25, 20)
+        Paint (335, 151), _RGB32(30, 25, 20), _RGB32(30, 25, 20)
+        IsoFace48 451, 233, 461, 238, 476, 291, 466, 285, _RGB32(110, 69, 41)
+        IsoFace48 460, 293, 472, 300, 472, 293, 460, 286, _RGB32(40, 28, 22)
+        IsoFace48 481, 295, 472, 300, 472, 293, 481, 288, _RGB32(30, 22, 17)
+        IsoFace48 469, 281, 481, 288, 472, 293, 460, 286, _RGB32(53, 38, 30)
+        IsoFace48 512, 267, 522, 272, 507, 308, 497, 302, _RGB32(110, 69, 41)
+        IsoFace48 491, 311, 503, 317, 503, 310, 491, 304, _RGB32(40, 28, 22)
+        IsoFace48 512, 312, 503, 317, 503, 310, 512, 305, _RGB32(30, 22, 17)
+        IsoFace48 500, 299, 512, 305, 503, 310, 491, 304, _RGB32(53, 38, 30)
+        IsoFace48 415, 253, 425, 258, 410, 294, 400, 288, _RGB32(110, 69, 41)
+        IsoFace48 394, 297, 406, 303, 406, 296, 394, 290, _RGB32(40, 28, 22)
+        IsoFace48 415, 298, 406, 303, 406, 296, 415, 291, _RGB32(30, 22, 17)
+        IsoFace48 403, 285, 415, 291, 406, 296, 394, 290, _RGB32(53, 38, 30)
+        IsoFace48 476, 287, 486, 292, 501, 344, 491, 339, _RGB32(110, 69, 41)
+        IsoFace48 485, 347, 497, 354, 497, 347, 485, 340, _RGB32(40, 28, 22)
+        IsoFace48 506, 349, 497, 354, 497, 347, 506, 342, _RGB32(30, 22, 17)
+        IsoFace48 494, 335, 506, 342, 497, 347, 485, 340, _RGB32(53, 38, 30)
+        IsoFace48 402, 258, 493, 309, 493, 277, 402, 226, _RGB32(114, 74, 41)
+        IsoFace48 539, 283, 493, 309, 493, 277, 539, 251, _RGB32(87, 56, 31)
+        IsoFace48 448, 201, 539, 251, 493, 277, 402, 226, _RGB32(151, 98, 55)
+        IsoFace48 475, 267, 498, 280, 498, 246, 475, 233, _RGB32(122, 79, 45)
+        IsoFace48 528, 263, 498, 280, 498, 246, 528, 229, _RGB32(93, 60, 34)
+        IsoFace48 505, 216, 528, 229, 498, 246, 475, 233, _RGB32(161, 105, 60)
+        IsoFace48 486, 248, 523, 268, 523, 246, 486, 226, _RGB32(133, 91, 53)
+        IsoFace48 553, 252, 523, 268, 523, 246, 553, 230, _RGB32(101, 69, 40)
+        IsoFace48 516, 209, 553, 230, 523, 246, 486, 226, _RGB32(175, 120, 70)
+        IsoFace48 520, 261, 530, 267, 530, 255, 520, 249, _RGB32(53, 30, 22)
+        IsoFace48 554, 254, 530, 267, 530, 255, 554, 242, _RGB32(40, 23, 17)
+        IsoFace48 544, 236, 554, 242, 530, 255, 520, 249, _RGB32(70, 40, 30)
+        IsoFace48 467, 288, 475, 293, 475, 266, 467, 261, _RGB32(129, 26, 30)
+        IsoFace48 523, 266, 475, 293, 475, 266, 523, 239, _RGB32(98, 20, 23)
+        IsoFace48 515, 235, 523, 239, 475, 266, 467, 261, _RGB32(170, 35, 40)
+        IsoFace48 406, 223, 421, 231, 421, 221, 406, 213, _RGB32(80, 49, 28)
+        IsoFace48 435, 223, 421, 231, 421, 221, 435, 213, _RGB32(61, 37, 22)
+        IsoFace48 420, 205, 435, 213, 421, 221, 406, 213, _RGB32(106, 65, 38)
+        Line (518,219)-(515,186), _RGB32(94, 61, 37)
+        Line (516,201)-(503,182), _RGB32(94, 61, 37)
+        Line (516,196)-(528,187), _RGB32(94, 61, 37)
+        Line (498,230)-(495,197), _RGB32(94, 61, 37)
+        Line (496,212)-(483,193), _RGB32(94, 61, 37)
+        Line (496,207)-(508,199), _RGB32(94, 61, 37)
+        Circle (508, 247), 3, _RGB32(30, 25, 20)
+        Paint (508, 247), _RGB32(30, 25, 20), _RGB32(30, 25, 20)
+    End If
+        _Blend
+    Next frame
+    _Dest oldDest
+End Sub
+
+Sub DrawSantaFlights77 (srcW As Long, srcH As Long)
+    Dim x As Long, y As Long, a As Double, u As Double, h As Double
+    Dim wx As Double, wy As Double, sx As Double, sy As Double
+    Dim px As Double, py As Double, groundY As Double, cx As Long, cy As Long, frame As Long
+    sx = VIEW_W / srcW: sy = VIEW_H / srcH
+    cx = Int(camX): cy = Int(camY)
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            a = flightAge(x, y)
+            If a >= 0 And a < 8 And terrain_building(x, y) = 14 Then
+                If a < 3 Then
+                    u = a / 3
+                    wx = (1 - (1 - u) ^ 2) * (x + 1 + 2) - 2
+                    h = 150 * (1 - u) ^ 2
+                ElseIf a < 5 Then
+                    wx = x + 1: h = 0
+                Else
+                    u = (a - 5) / 3
+                    wx = x + 1 + (TERRAIN_W + 3 - x - 1) * u ^ 2
+                    h = 150 * u ^ 2
+                End If
+                wy = y
+                px = (WORLD_W / 2 + (wx - wy) * 36 - cx) * sx
+                groundY = (380 + (wx + wy - 2) * 20 - terrain_height(x, y) * 2 - cy) * sy
+                py = groundY - h * sy
+                If px > -125 And px < VIEW_W + 125 And py > -50 And py < VIEW_H + 50 Then
+                    _Blend
+                    IsoFace48 CLng(px - (28) * 1.3 * sx), CLng(groundY - (100 / 9) * 1.3 * sy), CLng(px + (20) * 1.3 * sx), CLng(groundY + (140 / 9) * 1.3 * sy), CLng(px + (28) * 1.3 * sx), CLng(groundY + (100 / 9) * 1.3 * sy), CLng(px - (20) * 1.3 * sx), CLng(groundY - (140 / 9) * 1.3 * sy), _RGBA32(25, 35, 50, 75 - h * .3)
+                    frame = Int(a * 8) Mod 3
+                    If a >= 3 And a < 5 Then frame = 1
+                    _PutImage (px - 60 * sx, py - 43.125 * sy)-(px + 60 * sx, py + 46.875 * sy), sleighSprite(frame)
+                End If
+            End If
+        Next
+    Next
+End Sub
+
+Function CountBuilding86& (kind As Integer)
+    Dim x As Long, y As Long, n As Long
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = kind Then n = n + 1
+        Next
+    Next
+    CountBuilding86& = n
+End Function
+
+Function RoofLove86~& (kind As Long, side As Long)
+    If kind = 3 Then
+        If side = 0 Then RoofLove86~& = _RGB32(177, 75, 88) Else RoofLove86~& = _RGB32(126, 48, 65)
+    Else
+        If side = 0 Then RoofLove86~& = _RGB32(83, 119, 66) Else RoofLove86~& = _RGB32(56, 87, 48)
+    End If
+End Function
+
+Function WindowLove86~& (kind As Long)
+    If kind = 3 Then WindowLove86~& = _RGB32(255, 180, 196) Else WindowLove86~& = _RGB32(255, 215, 104)
+End Function
+
+Sub LoadElfCabin100
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If buildingSprite(1, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMElfCabinData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        buildingSprite(1, f) = _NewImage(w, h, 32)
+        _Dest buildingSprite(1, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+Sub LoadLumberjack101
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If buildingSprite(2, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMLumberjackData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        buildingSprite(2, f) = _NewImage(w, h, 32)
+        _Dest buildingSprite(2, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+Sub LoadBase102
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If baseSprite(3, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMBaseData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        baseSprite(3, f) = _NewImage(w, h, 32)
+        _Dest baseSprite(3, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+Sub LoadCrates102
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If baseSprite(5, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMCratesData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        baseSprite(5, f) = _NewImage(w, h, 32)
+        _Dest baseSprite(5, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+Sub LoadYard102
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If baseSprite(6, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMYardData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        baseSprite(6, f) = _NewImage(w, h, 32)
+        _Dest baseSprite(6, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+Sub LoadCandyFactory107
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If factorySprite(8, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMCandyFactoryData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        factorySprite(8, f) = _NewImage(w, h, 32)
+        _Dest factorySprite(8, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+Sub LoadToyFactory107
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If factorySprite(9, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMToyFactoryData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        factorySprite(9, f) = _NewImage(w, h, 32)
+        _Dest factorySprite(9, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+Sub LoadTradeCenter108
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If marketSprite(0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMTradeCenterData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        marketSprite(f) = _NewImage(w, h, 32)
+        _Dest marketSprite(f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+
+Sub LoadWarehouse111
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If logSprite(12, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMWarehouseData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        logSprite(12, f) = _NewImage(w, h, 32)
+        _Dest logSprite(12, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+Sub LoadAirportStart111
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If logSprite(14, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMAirportStartData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        logSprite(14, f) = _NewImage(w, h, 32)
+        _Dest logSprite(14, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+Sub LoadAirportMiddle111
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If logSprite(15, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMAirportMiddleData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        logSprite(15, f) = _NewImage(w, h, 32)
+        _Dest logSprite(15, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+Sub LoadAirportEnd111
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If logSprite(16, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMAirportEndData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        logSprite(16, f) = _NewImage(w, h, 32)
+        _Dest logSprite(16, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+Sub LoadLoveCabin112
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If buildingSprite(3, 0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMLoveCabinData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        buildingSprite(3, f) = _NewImage(w, h, 32)
+        _Dest buildingSprite(3, f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+Sub AllocatePower113
+    Dim x As Long, y As Long, remaining As Long, baseJobs As Long
+    powerCount = CountBuilding86&(18)
+    powerJobs = powerAlloc
+    If powerJobs > powerCount * 5 Then powerJobs = powerCount * 5
+    employedElves = employedElves + powerJobs
+    If powerCount > 0 Then
+        baseJobs = powerJobs \ powerCount: remaining = powerJobs Mod powerCount
+    End If
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            powerWorkers(x, y) = 0
+            If terrain_building(x, y) = 18 Then
+                powerWorkers(x, y) = baseJobs
+                If remaining > 0 Then powerWorkers(x, y) = baseJobs + 1: remaining = remaining - 1
+            End If
+        Next
+    Next
+End Sub
+
+Sub PowerDaily113
+    Dim fuel As Double, supplied As Double, demand As Long, available As Double, charge As Long
+    demand = factoryCount(8) + factoryCount(9)
+    fuel = 1# * powerJobs / 5 / ec_level * workforceEfficiency
+    available = stockWood - fuelCredit
+    If available < 0 Then available = 0
+    supplied = fuel
+    If supplied > available Then supplied = available
+    fuelCredit = fuelCredit + supplied
+    charge = Int(fuelCredit + .0000001)
+    stockWood = stockWood - charge: fuelCredit = fuelCredit - charge
+    energyCoverage = 0
+    If demand > 0 Then energyCoverage = 2 * supplied * ec_level / demand
+    If energyCoverage > 1 Then energyCoverage = 1
+End Sub
+
+Sub LoadPowerPlant113
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 64) As _Unsigned Long
+    If powerSprite(0) < -1 Then Exit Sub
+    oldDest = _Dest
+    Restore NPMPowerPlantData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 64
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        powerSprite(f) = _NewImage(w, h, 32)
+        _Dest powerSprite(f)
+        _DontBlend
+        Cls , pal(0)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+End Sub
+
+
+
+Sub AllocateBerry130
+    Dim x As Long, y As Long, jobs As Long, baseJobs As Long, extraJobs As Long
+    berryCount = 0: Erase berryWorkers
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = 20 Then berryCount = berryCount + 1
+        Next
+    Next
+    If berryCount = 0 Then Exit Sub
+    jobs = berryAlloc
+    If jobs > berryCount * 2 Then jobs = berryCount * 2
+    employedElves = employedElves + jobs
+    baseJobs = jobs \ berryCount: extraJobs = jobs Mod berryCount
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = 20 Then
+                berryWorkers(x, y) = baseJobs
+                If extraJobs > 0 Then berryWorkers(x, y) = baseJobs + 1: extraJobs = extraJobs - 1
+            End If
+        Next
+    Next
+End Sub
+
+Sub BerryDaily130
+    Dim x As Long, y As Long, nx As Long, ny As Long, bx As Long, by As Long, best As Long, dist As Long
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If terrain_building(x, y) = 20 Then
+                berryCredit(x, y) = berryCredit(x, y) + berryWorkers(x, y) * workforceEfficiency
+                If berryCredit(x, y) >= 2 Then
+                    berryCredit(x, y) = berryCredit(x, y) - 2
+                    bx = 0: best = 9999
+                    For ny = y - 1 To y + 1
+                        For nx = x - 1 To x + 1
+                            If nx >= 1 And nx <= TERRAIN_W And ny >= 1 And ny <= TERRAIN_H Then
+                                If berryState(nx, ny) = 1 Then
+                                    dist = (nx - x) ^ 2 + (ny - y) ^ 2
+                                    If dist < best Then best = dist: bx = nx: by = ny
+                                End If
+                            End If
+                        Next
+                    Next
+                    If bx > 0 Then berryState(bx, by) = 3: berryUnits = berryUnits + 5
+                End If
+            End If
+        Next
+    Next
+    ' Regrow after harvesting; freshly ripe bushes remain visible until next daily harvest.
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            If berryState(x, y) > 1 Then berryState(x, y) = berryState(x, y) - 1
+        Next
+    Next
+End Sub
+
+Sub HeatingDaily170
+    Dim heatNeed As Long, heatUsed As Long, lostToday As Long
+    heatNeed = CLng(2 * (CountBuilding86&(1) + CountBuilding86&(17)) / ec_level)
+    heatUsed = heatNeed
+    If heatUsed > stockWood Then heatUsed = stockWood
+    If heatUsed < 0 Then heatUsed = 0
+    stockWood = stockWood - heatUsed
+    heatingCoverage = 1
+    If heatNeed > 0 Then heatingCoverage = heatUsed / CDbl(heatNeed)
+    workforceEfficiency = .5 + .5 * heatingCoverage
+    If heatingCoverage < .3 Then
+        lostToday = 2
+    ElseIf heatingCoverage < .6 Then
+        lostToday = 1
+    End If
+    If lostToday > elfCount Then lostToday = elfCount
+    If lostToday > 0 Then
+        elfCount = elfCount - lostToday
+        elvesLost = elvesLost + lostToday
+        AllocateWorkers49
+    End If
+End Sub
+
+Sub CheckCrisis170
+    If stockWood > 0 Then
+        woodWarned = 0
+    ElseIf woodWarned = 0 Then
+        woodWarned = -1: woodPending = -1
+    End If
+    If coins > 0 Then
+        cashWarned = 0
+    ElseIf cashWarned = 0 Then
+        cashWarned = -1: cashPending = -1
+    End If
+    If crisisOpen Or demolishOpen Or menuConfirmOpen Or tradeOpen Or showSettings Or showSchema Then Exit Sub
+    If woodPending Then
+        crisisOpen = 1: woodPending = 0
+    ElseIf cashPending Then
+        crisisOpen = 2: cashPending = 0
+    End If
+    If crisisOpen Then dragAxis = 0: buildPopup = 0
+End Sub
