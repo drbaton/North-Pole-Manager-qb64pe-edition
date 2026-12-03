@@ -754,7 +754,7 @@ End Sub
 
 Sub ResetTrade50
     Dim x As Long, y As Long, f As Long, j As Long, oldDest As Long, c As _Unsigned Long
-    If ec_level = .5 Then coins = 7500 Else coins = 5000
+    If ec_level = .5 Then coins = 7500 Else coins = 7500
     loanDebt = 0: finalLoanCharge = 0
     stockSugar = 0: stockMetal = 0: marketCount = 0: tradeOpen = 0: auditOpen = 0: auditDays = 0
     For y = 1 To TERRAIN_H

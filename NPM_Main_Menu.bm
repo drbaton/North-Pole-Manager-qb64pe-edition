@@ -195,7 +195,7 @@ Sub DrawMenuHelp90
     PrintTransparent 130, 421, "DIFFICULTY AND CONTROLS"
     Color _RGB32(48, 83, 112)
     PrintTransparent 135, 443, "Map difficulty changes forest and berry availability. Hard economy"
-    PrintTransparent 135, 462, "raises costs and orders. Start: Easy 5000 coins/75 wood; Hard 7500/150."
+    PrintTransparent 135, 462, "raises costs and orders. Start: 7500 coins/150 wood."
     PrintTransparent 135, 481, "LMB: build / trade | RMB: demolish | SPACE: pause | +/-: speed"
     PrintTransparent 135, 500, "Wheel: zoom | Arrows: move | M: mute | [ ]: volume | S: snow | ESC: close."
     PrintTransparent 135, 519, "Power fuel: 1 wood/day (Easy), 2 (Hard), at 5 elves."

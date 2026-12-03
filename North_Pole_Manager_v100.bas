@@ -7,6 +7,31 @@ $VersionInfo:FILEVERSION#=1,7,0,0
 $VersionInfo:PRODUCTVERSION#=1,7,0,0
 Option _Explicit
 
+' ============================================================
+' NPM v1.3
+' QB64PE - application window
+' 1280x720 | full-height map viewport 960px | right sidebar 320px
+'
+' v0.8 scope:
+' - winter / snow colour palette
+' - large map viewport placeholder
+' - right information and construction panel
+' - transparent text via _PrintMode _KeepBackground
+' - 50% transparent sidebar panel via _Blend / _RGBA32
+' - two production / shipment progress bars (sweets and toys)
+' - compact construction, settings and main-menu buttons
+' - high-contrast selected button state
+' - workforce allocation settings overlay with one-elf click-step sliders
+' - main menu with map difficulty and mutually exclusive economy presets
+' - embedded 16-colour indexed RLE menu background
+' - removed top map toolbar: map now fills full height
+'
+' ec_level = 1.0 (Easy economy) or 0.5 (Hard economy).
+' Apply production = baseProduction * ec_level.
+' Apply material prices = basePrice / ec_level.
+' Terrain generation enabled; economy, production and logistics pending.
+' ============================================================
+
 Const SW = 1280
 Const SH = 720
 Const MAP_W = 1280
@@ -42,7 +67,7 @@ Const VIEW_H = 684
 
 Dim Shared mx As Long, my As Long
 Dim Shared mouseNow As Integer, mouseOld As Integer
-Const START_WOOD = 75
+Const START_WOOD = 150
 Const START_WOOD_HARD = 150
 Const LUMBER_CAMP_WOOD_COST = 10
 Const ELF_CABIN_WOOD_COST = 20
