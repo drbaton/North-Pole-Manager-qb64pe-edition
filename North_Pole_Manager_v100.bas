@@ -1,10 +1,10 @@
-$VersionInfo:CompanyName=Qbas_und_chatGPT
-$VersionInfo:FileDescription=North_Pole_Manager
-$VersionInfo:InternalName=NPM
-$VersionInfo:ProductName=North_Pole_Manager
-$VersionInfo:LegalCopyright=TEN_MEGA_PRODUCTION
-$VersionInfo:FILEVERSION#=1,7,0,0
-$VersionInfo:PRODUCTVERSION#=1,7,0,0
+$VERSIONINFO:CompanyName=Qbas_und_chatGPT
+$VERSIONINFO:FileDescription=North_Pole_Manager
+$VERSIONINFO:InternalName=NPM
+$VERSIONINFO:ProductName=North_Pole_Manager
+$VERSIONINFO:LegalCopyright=TEN_MEGA_PRODUCTION
+$VERSIONINFO:FILEVERSION#=1,8,0,8
+$VERSIONINFO:PRODUCTVERSION#=1,8,0,8
 Option _Explicit
 
 ' ============================================================
@@ -159,6 +159,16 @@ Dim Shared snowStamp As Double, snowSeed As Double
 Dim Shared snowX(1 To SNOW_COUNT) As Single, snowY(1 To SNOW_COUNT) As Single
 Dim Shared snowSpeed(1 To SNOW_COUNT) As Single, snowDrift(1 To SNOW_COUNT) As Single
 Dim Shared snowKind(1 To SNOW_COUNT) As Integer, snowImage(1 To 6) As Long
+Dim Shared elfVisualSprite(0 To 83) As Long
+Dim Shared elfVisualReady As Integer
+Const ELF_MAX = 2 * TERRAIN_W * TERRAIN_H
+Dim Shared elfPath(1 To TERRAIN_W * TERRAIN_H + 2, 1 To ELF_MAX) As Integer
+Dim Shared elfN(1 To ELF_MAX) As Long, elfAt(1 To ELF_MAX) As Long, elfKind(1 To ELF_MAX) As Integer
+Dim Shared elfT(1 To ELF_MAX) As Double, elfWait(1 To ELF_MAX) As Double
+Dim Shared elfWalkLeft(1 To ELF_MAX) As Double, elfSmokeLeft(1 To ELF_MAX) As Double, elfSmokeAge(1 To ELF_MAX) As Double
+Dim Shared elfBX(1 To TERRAIN_W * TERRAIN_H) As Integer, elfBY(1 To TERRAIN_W * TERRAIN_H) As Integer
+Dim Shared elfBuildings As Long, elfSlots As Long, elfDirty As Integer, elfHadPopulation As Integer
+Dim Shared elfVisualStamp As Double, cameraFrameStamp As Double, cameraFrameDt As Double
 Dim Shared reindeerSprite(0 To 31) As Long
 Dim Shared reindeerX(1 To 6) As Double, reindeerY(1 To 6) As Double
 Dim Shared reindeerFromX(1 To 6) As Integer, reindeerFromY(1 To 6) As Integer
@@ -182,10 +192,10 @@ musicVolume = 20
 snowEnabled = -1
 $Let EMBED_MUSIC = TRUE
 $If EMBED_MUSIC = TRUE Then
-    $Embed:'music.mp3','npmMusic'
+    $EMBED:'./music.mp3','npmMusic'
     musicHandle = _SndOpen(_Embedded$("npmMusic"), "memory")
 $Else
-    If _FileExists("music.mp3") Then musicHandle = _SndOpen("music.mp3")
+    If _FileExists("./music.mp3") Then musicHandle = _SndOpen("./music.mp3")
 $End If
 If musicHandle > 0 Then
     _SndVol musicHandle, musicVolume / 100
@@ -205,28 +215,34 @@ menuResult = MainMenu%
 If menuResult = 0 Then System
 GenerateTerrain
 If ec_level = .5 Then stockWood = START_WOOD_HARD Else stockWood = START_WOOD
-ResetGame39
-LoadReindeer150
-InitReindeer150
+    ResetGame39
+    LoadReindeer150
+    InitReindeer150
+    LoadElf180
+    InitElf180
 
 selectedBuild = 0
 showSchema = 0
 showSettings = 0
 powerAlloc = 0
-lumberAlloc = 0
+    lumberAlloc = 0
 candyAlloc = 0
 toyAlloc = 0
 logisticsAlloc = 0
 draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
-draftLumberAlloc = lumberAlloc
+    draftLumberAlloc = lumberAlloc
 draftCandyAlloc = candyAlloc
 draftToyAlloc = toyAlloc
 draftLogisticsAlloc = logisticsAlloc
 fpsStamp = Timer
 Dim endingShown14 As Integer
+Dim elfDebugIndex As Long, elfDebugActive As Long
 
 Do
-    _Limit 60
+    cameraFrameDt = Timer - cameraFrameStamp
+    If cameraFrameDt < 0 Then cameraFrameDt = cameraFrameDt + 86400
+    If cameraFrameDt > .1 Then cameraFrameDt = .1
+    cameraFrameStamp = Timer
 
     k = _KeyHit
     Do While k <> 0
@@ -234,38 +250,38 @@ Do
         If crisisOpen Then
             If k = 27 Then crisisOpen = 0
         Else
-            Select Case k
-                Case 83, 115
-                    snowEnabled = Not snowEnabled
-                    snowStamp = Timer
-                Case 43, 61
-                    If speedStep < 3 Then speedStep = speedStep + 1
-                Case 45
-                    If speedStep > -2 Then speedStep = speedStep - 1
-                Case 32
-                    paused = Not paused
-                Case 27
-                    If menuConfirmOpen Then
-                        menuConfirmOpen = 0
-                    ElseIf demolishOpen Then
-                        demolishOpen = 0
-                    ElseIf buildPopup Or selectedBuild <> 0 Then
-                        buildPopup = 0: selectedBuild = 0
-                    ElseIf tradeOpen Or auditOpen Then
-                        tradeOpen = 0: auditOpen = 0
-                    ElseIf showSchema = 1 Then
-                        showSchema = 0
-                    ElseIf showSettings = 1 Then
-                        draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
-                        draftLumberAlloc = lumberAlloc
-                        draftCandyAlloc = candyAlloc
-                        draftToyAlloc = toyAlloc
-                        draftLogisticsAlloc = logisticsAlloc
-                        showSettings = 0
-                    Else
-                        System
-                    End If
-            End Select
+        Select Case k
+            Case 83, 115
+                snowEnabled = Not snowEnabled
+                snowStamp = Timer
+            Case 43, 61
+                If speedStep < 3 Then speedStep = speedStep + 1
+            Case 45
+                If speedStep > -2 Then speedStep = speedStep - 1
+            Case 32
+                paused = Not paused
+            Case 27
+                If menuConfirmOpen Then
+                    menuConfirmOpen = 0
+                ElseIf demolishOpen Then
+                    demolishOpen = 0
+                ElseIf buildPopup Or selectedBuild <> 0 Then
+                    buildPopup = 0: selectedBuild = 0
+                ElseIf tradeOpen Or auditOpen Then
+                    tradeOpen = 0: auditOpen = 0
+                ElseIf showSchema = 1 Then
+                    showSchema = 0
+                ElseIf showSettings = 1 Then
+                    draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
+    draftLumberAlloc = lumberAlloc
+                    draftCandyAlloc = candyAlloc
+                    draftToyAlloc = toyAlloc
+                    draftLogisticsAlloc = logisticsAlloc
+                    showSettings = 0
+                Else
+                    System
+                End If
+        End Select
         End If
         k = _KeyHit
     Loop
@@ -291,240 +307,244 @@ Do
         End If
         mouseOld = mouseNow: rightOld = rightNow
     Else
-        If mx >= 1206 And mx <= 1253 And showSchema = 0 And showSettings = 0 And tradeOpen = 0 And auditOpen = 0 And demolishOpen = 0 And menuConfirmOpen = 0 And crisisOpen = 0 Then
-            For i = 0 To 3
-                If my >= 452 + i * 56 And my <= 499 + i * 56 Then
-                    Select Case i
-                        Case 0: hoverBuild = 9
-                        Case 1: hoverBuild = 10
-                        Case 2: hoverBuild = 12
-                        Case 3: hoverBuild = 11
-                    End Select
-                End If
-            Next
-        End If
-        If showSchema = 0 And showSettings = 0 And tradeOpen = 0 And auditOpen = 0 And demolishOpen = 0 And menuConfirmOpen = 0 And crisisOpen = 0 Then
-            UpdateMapCamera
-            PickTile39
-            If HudHit%(mx, my) Then pickX = 0: pickY = 0
-            If buildPopup Then
-                pickX = 0: pickY = 0
-                If mouseNow And Not mouseOld Then
-                    If mx >= popupX And mx < popupX + 278 And my >= popupY And my < popupY + 330 Then
-                        i = (my - popupY) \ 30 + 1
-                        If i <= 10 Then
-                            hoverBuild = i
-                            If i = 3 Then hoverBuild = 14
-                            If i = 4 Then hoverBuild = 13
-                            If i > 4 Then hoverBuild = i - 2
-                        End If
-                    End If
-                    buildPopup = 0
-                End If
-            ElseIf hoverBuild = 0 Then
-                If rightNow And Not rightOld And Not finished And pickX > 0 Then
-                    If terrain_building(pickX, pickY) >= 3 And terrain_building(pickX, pickY) <= 6 Then
-                        notice = "Central warehouse protected"
-                    ElseIf terrain_building(pickX, pickY) <> 0 Then
-                        demolishX = pickX: demolishY = pickY
-                        demolishOpen = -1: selectedBuild = 0: dragAxis = 0
-                        mouseOld = mouseNow
-                    End If
-                End If
-                If mouseNow And Not mouseOld And pickX > 0 And Not demolishOpen Then
-                    If selectedBuild = 0 Then
-                        If terrain_building(pickX, pickY) = 7 Then
-                            OpenTrade50 marketId(pickX, pickY)
-                        ElseIf terrain_building(pickX, pickY) = 0 Then
-                            popupX = mx: popupY = my
-                            If popupX > 920 Then popupX = 920
-                            If popupY > 350 Then popupY = 350
-                            buildPopup = 1
-                        End If
-                    Else
-                        PlaceBuilding39
-                        selectedBuild = 0
-                    End If
-                End If
+    If mx >= 1206 And mx <= 1253 And showSchema = 0 And showSettings = 0 And tradeOpen = 0 And auditOpen = 0 And demolishOpen = 0 And menuConfirmOpen = 0 And crisisOpen = 0 Then
+        For i = 0 To 3
+            If my >= 452 + i * 56 And my <= 499 + i * 56 Then
+                Select Case i
+                    Case 0: hoverBuild = 9
+                    Case 1: hoverBuild = 10
+                    Case 2: hoverBuild = 12
+                    Case 3: hoverBuild = 11
+                End Select
             End If
-        End If
-        If demolishOpen Then
-            hoverBuild = 0: pickX = 0: pickY = 0
+        Next
+    End If
+    If showSchema = 0 And showSettings = 0 And tradeOpen = 0 And auditOpen = 0 And demolishOpen = 0 And menuConfirmOpen = 0 And crisisOpen = 0 Then
+        UpdateMapCamera
+        PickTile39
+        If HudHit%(mx, my) Then pickX = 0: pickY = 0
+        If buildPopup Then
+            pickX = 0: pickY = 0
             If mouseNow And Not mouseOld Then
-                If my >= 358 And my <= 386 Then
-                    If mx >= 535 And mx <= 630 Then
-                        pickX = demolishX: pickY = demolishY
-                        RemoveBuilding39
-                        demolishOpen = 0: pickX = 0: pickY = 0
-                    ElseIf mx >= 650 And mx <= 745 Then
-                        demolishOpen = 0
+                If mx >= popupX And mx < popupX + 278 And my >= popupY And my < popupY + 330 Then
+                    i = (my - popupY) \ 30 + 1
+                    If i <= 10 Then
+                        hoverBuild = i
+                        If i = 3 Then hoverBuild = 14
+                        If i = 4 Then hoverBuild = 13
+                        If i > 4 Then hoverBuild = i - 2
                     End If
                 End If
-                mouseOld = mouseNow
+                buildPopup = 0
             End If
-        End If
-        If menuConfirmOpen Then
-            hoverBuild = 0: pickX = 0: pickY = 0
-            If mouseNow And Not mouseOld Then
-                If my >= 358 And my <= 386 Then
-                    If mx >= 535 And mx <= 630 Then
-                        menuConfirmOpen = 0
-                        menuResult = MainMenu%
-                        If menuResult = 0 Then System
-                        GenerateTerrain
-                        If ec_level = .5 Then stockWood = START_WOOD_HARD Else stockWood = START_WOOD
-                        ResetGame39
-                        selectedBuild = 0: buildPopup = 0
-                        mouseOld = _MouseButton(1)
-                        endingShown14 = 0
-                        mouseNow = _MouseButton(1)
-                        rightNow = _MouseButton(2)
-                    ElseIf mx >= 650 And mx <= 745 Then
-                        menuConfirmOpen = 0
-                    End If
-                End If
-                mouseOld = mouseNow
-            End If
-        End If
-        rightOld = rightNow
-        If mouseNow And Not mouseOld Then
-            If hoverBuild > 0 And tradeOpen = 0 Then
-                If hoverBuild <> 12 Then auditOpen = 0
-                If hoverBuild <= 8 Or hoverBuild = 13 Or hoverBuild = 14 Then
-                    If selectedBuild = hoverBuild Then selectedBuild = 0 Else selectedBuild = hoverBuild
-                Else
-                    selectedBuild = 0
-                End If
-                If hoverBuild = 9 Then
-                    showSettings = 0
-                    If showSchema = 1 Then
-                        showSchema = 0
-                    Else
-                        showSchema = 1
-                    End If
-                ElseIf hoverBuild = 10 Then
-                    showSchema = 0
-                    If showSettings = 1 Then
-                        draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
-                        draftLumberAlloc = lumberAlloc
-                        draftCandyAlloc = candyAlloc
-                        draftToyAlloc = toyAlloc
-                        draftLogisticsAlloc = logisticsAlloc
-                        showSettings = 0
-                    Else
-                        draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
-                        draftLumberAlloc = lumberAlloc
-                        draftCandyAlloc = candyAlloc
-                        draftToyAlloc = toyAlloc
-                        draftLogisticsAlloc = logisticsAlloc
-                        showSettings = 1
-                    End If
-                ElseIf hoverBuild = 12 Then
-                    showSchema = 0: showSettings = 0
-                    auditOpen = Not auditOpen
-                ElseIf hoverBuild = 11 Then
-                    menuConfirmOpen = -1: dragAxis = 0
+        ElseIf hoverBuild = 0 Then
+            If rightNow And Not rightOld And Not finished And pickX > 0 Then
+                If terrain_building(pickX, pickY) >= 3 And terrain_building(pickX, pickY) <= 6 Then
+                    notice = "Central warehouse protected"
+                ElseIf terrain_building(pickX, pickY) <> 0 Then
+                    demolishX = pickX: demolishY = pickY
+                    demolishOpen = -1: selectedBuild = 0: dragAxis = 0
                     mouseOld = mouseNow
                 End If
             End If
-        End If
-        ' Workforce allocation sliders: one elf per click.
-        ' Changes remain pending until ACCEPT is clicked.
-        If mouseNow And Not mouseOld And showSchema = 1 Then
-            If mx >= 790 And mx <= 920 And my >= 545 And my <= 573 Then
-                showSchema = 0
+            If mouseNow And Not mouseOld And pickX > 0 And Not demolishOpen Then
+                If selectedBuild = 0 Then
+                    If terrain_building(pickX, pickY) = 7 Then
+                        OpenTrade50 marketId(pickX, pickY)
+                    ElseIf terrain_building(pickX, pickY) = 0 Then
+                        popupX = mx: popupY = my
+                        If popupX > 920 Then popupX = 920
+                        If popupY > 350 Then popupY = 350
+                        buildPopup = 1
+                    End If
+                Else
+                    PlaceBuilding39
+                    elfDirty = -1
+                    selectedBuild = 0
+                End If
             End If
         End If
-        If mouseNow And Not mouseOld And showSettings = 1 Then
-            If mx >= 310 And mx <= 610 And my >= 160 And my <= 182 Then
-                If elfCount > 0 Then
-                    If mx > 310 + Int(300# * draftPowerAlloc / elfCount) Then
-                        draftPowerAlloc = draftPowerAlloc + 1
-                    ElseIf mx < 310 + Int(300# * draftPowerAlloc / elfCount) Then
-                        draftPowerAlloc = draftPowerAlloc - 1
-                    End If
-                End If
-                If draftPowerAlloc < 0 Then draftPowerAlloc = 0
-                If draftPowerAlloc > elfCount - draftBerryAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc Then draftPowerAlloc = elfCount - draftBerryAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc
-            ElseIf mx >= 310 And mx <= 610 And my >= 376 And my <= 398 Then
-                If elfCount > 0 Then
-                    If mx > 310 + Int(300# * draftLumberAlloc / elfCount) Then
-                        draftLumberAlloc = draftLumberAlloc + 1
-                    ElseIf mx < 310 + Int(300# * draftLumberAlloc / elfCount) Then
-                        draftLumberAlloc = draftLumberAlloc - 1
-                    End If
-                End If
-                If draftLumberAlloc < 0 Then draftLumberAlloc = 0
-                If draftLumberAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc Then draftLumberAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc
-            ElseIf mx >= 310 And mx <= 610 And my >= 214 And my <= 236 Then
-                If elfCount > 0 Then
-                    If mx > 310 + Int(300# * draftCandyAlloc / elfCount) Then
-                        draftCandyAlloc = draftCandyAlloc + 1
-                    ElseIf mx < 310 + Int(300# * draftCandyAlloc / elfCount) Then
-                        draftCandyAlloc = draftCandyAlloc - 1
-                    End If
-                End If
-                If draftCandyAlloc < 0 Then draftCandyAlloc = 0
-                If draftCandyAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftToyAlloc - draftLogisticsAlloc Then draftCandyAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftToyAlloc - draftLogisticsAlloc
-            ElseIf mx >= 310 And mx <= 610 And my >= 268 And my <= 290 Then
-                If elfCount > 0 Then
-                    If mx > 310 + Int(300# * draftToyAlloc / elfCount) Then
-                        draftToyAlloc = draftToyAlloc + 1
-                    ElseIf mx < 310 + Int(300# * draftToyAlloc / elfCount) Then
-                        draftToyAlloc = draftToyAlloc - 1
-                    End If
-                End If
-                If draftToyAlloc < 0 Then draftToyAlloc = 0
-                If draftToyAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftLogisticsAlloc Then draftToyAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftLogisticsAlloc
-            ElseIf mx >= 310 And mx <= 610 And my >= 322 And my <= 344 Then
-                If elfCount > 0 Then
-                    If mx > 310 + Int(300# * draftLogisticsAlloc / elfCount) Then
-                        draftLogisticsAlloc = draftLogisticsAlloc + 1
-                    ElseIf mx < 310 + Int(300# * draftLogisticsAlloc / elfCount) Then
-                        draftLogisticsAlloc = draftLogisticsAlloc - 1
-                    End If
-                End If
-                If draftLogisticsAlloc < 0 Then draftLogisticsAlloc = 0
-                If draftLogisticsAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc Then draftLogisticsAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc
-            ElseIf mx >= 310 And mx <= 610 And my >= 430 And my <= 452 Then
-                If elfCount > 0 Then
-                    If mx > 310 + Int(300# * draftBerryAlloc / elfCount) Then
-                        draftBerryAlloc = draftBerryAlloc + 1
-                    ElseIf mx < 310 + Int(300# * draftBerryAlloc / elfCount) Then
-                        draftBerryAlloc = draftBerryAlloc - 1
-                    End If
-                End If
-                If draftBerryAlloc < 0 Then draftBerryAlloc = 0
-                If draftBerryAlloc > elfCount - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc Then draftBerryAlloc = elfCount - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc
-            ElseIf mx >= 490 And mx <= 620 And my >= 544 And my <= 572 Then
-                powerAlloc = draftPowerAlloc: berryAlloc = draftBerryAlloc
-                lumberAlloc = draftLumberAlloc
-                candyAlloc = draftCandyAlloc
-                toyAlloc = draftToyAlloc
-                logisticsAlloc = draftLogisticsAlloc
-                AllocateWorkers49
-                showSettings = 0
-            ElseIf mx >= 640 And mx <= 770 And my >= 544 And my <= 572 Then
-                draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
-                draftLumberAlloc = lumberAlloc
-                draftCandyAlloc = candyAlloc
-                draftToyAlloc = toyAlloc
-                draftLogisticsAlloc = logisticsAlloc
-                showSettings = 0
-            End If
-        End If
-        If showSchema = 0 And showSettings = 0 And tradeOpen = 0 And auditOpen = 0 And demolishOpen = 0 And menuConfirmOpen = 0 And crisisOpen = 0 Then
-            If selectedBuild >= 9 And selectedBuild <> 13 And selectedBuild <> 14 Then selectedBuild = 0
-        End If
+    End If
+    If demolishOpen Then
+        hoverBuild = 0: pickX = 0: pickY = 0
         If mouseNow And Not mouseOld Then
-            If tradeOpen Then TradeClick50
-            If auditOpen And mx >= 690 And mx <= 820 And my >= 600 And my <= 628 Then auditOpen = 0
+            If my >= 358 And my <= 386 Then
+                If mx >= 535 And mx <= 630 Then
+                    pickX = demolishX: pickY = demolishY
+                    RemoveBuilding39
+                    elfDirty = -1
+                    demolishOpen = 0: pickX = 0: pickY = 0
+                ElseIf mx >= 650 And mx <= 745 Then
+                    demolishOpen = 0
+                End If
+            End If
+            mouseOld = mouseNow
         End If
-        mouseOld = mouseNow
+    End If
+    If menuConfirmOpen Then
+        hoverBuild = 0: pickX = 0: pickY = 0
+        If mouseNow And Not mouseOld Then
+            If my >= 358 And my <= 386 Then
+                If mx >= 535 And mx <= 630 Then
+                    menuConfirmOpen = 0
+                menuResult = MainMenu%
+                If menuResult = 0 Then System
+                GenerateTerrain
+                If ec_level = .5 Then stockWood = START_WOOD_HARD Else stockWood = START_WOOD
+    ResetGame39
+    InitElf180
+                selectedBuild = 0: buildPopup = 0
+                mouseOld = _MouseButton(1)
+                    endingShown14 = 0
+                    mouseNow = _MouseButton(1)
+                    rightNow = _MouseButton(2)
+                ElseIf mx >= 650 And mx <= 745 Then
+                    menuConfirmOpen = 0
+                End If
+            End If
+            mouseOld = mouseNow
+        End If
+    End If
+    rightOld = rightNow
+    If mouseNow And Not mouseOld Then
+        If hoverBuild > 0 And tradeOpen = 0 Then
+            If hoverBuild <> 12 Then auditOpen = 0
+            If hoverBuild <= 8 Or hoverBuild = 13 Or hoverBuild = 14 Then
+                If selectedBuild = hoverBuild Then selectedBuild = 0 Else selectedBuild = hoverBuild
+            Else
+                selectedBuild = 0
+            End If
+            If hoverBuild = 9 Then
+                showSettings = 0
+                If showSchema = 1 Then
+                    showSchema = 0
+                Else
+                    showSchema = 1
+                End If
+            ElseIf hoverBuild = 10 Then
+                showSchema = 0
+                If showSettings = 1 Then
+                    draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
+    draftLumberAlloc = lumberAlloc
+                    draftCandyAlloc = candyAlloc
+                    draftToyAlloc = toyAlloc
+                    draftLogisticsAlloc = logisticsAlloc
+                    showSettings = 0
+                Else
+                    draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
+    draftLumberAlloc = lumberAlloc
+                    draftCandyAlloc = candyAlloc
+                    draftToyAlloc = toyAlloc
+                    draftLogisticsAlloc = logisticsAlloc
+                    showSettings = 1
+                End If
+            ElseIf hoverBuild = 12 Then
+                showSchema = 0: showSettings = 0
+                auditOpen = Not auditOpen
+            ElseIf hoverBuild = 11 Then
+                menuConfirmOpen = -1: dragAxis = 0
+                mouseOld = mouseNow
+            End If
+        End If
+    End If
+    ' Workforce allocation sliders: one elf per click.
+    ' Changes remain pending until ACCEPT is clicked.
+    If mouseNow And Not mouseOld And showSchema = 1 Then
+        If mx >= 790 And mx <= 920 And my >= 545 And my <= 573 Then
+            showSchema = 0
+        End If
+    End If
+    If mouseNow And Not mouseOld And showSettings = 1 Then
+        If mx >= 310 And mx <= 610 And my >= 160 And my <= 182 Then
+            If elfCount > 0 Then
+                If mx > 310 + Int(300# * draftPowerAlloc / elfCount) Then
+                    draftPowerAlloc = draftPowerAlloc + 1
+                ElseIf mx < 310 + Int(300# * draftPowerAlloc / elfCount) Then
+                    draftPowerAlloc = draftPowerAlloc - 1
+                End If
+            End If
+            If draftPowerAlloc < 0 Then draftPowerAlloc = 0
+            If draftPowerAlloc > elfCount - draftBerryAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc Then draftPowerAlloc = elfCount - draftBerryAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc
+        ElseIf mx >= 310 And mx <= 610 And my >= 376 And my <= 398 Then
+            If elfCount > 0 Then
+                If mx > 310 + Int(300# * draftLumberAlloc / elfCount) Then
+                    draftLumberAlloc = draftLumberAlloc + 1
+                ElseIf mx < 310 + Int(300# * draftLumberAlloc / elfCount) Then
+                    draftLumberAlloc = draftLumberAlloc - 1
+                End If
+            End If
+            If draftLumberAlloc < 0 Then draftLumberAlloc = 0
+            If draftLumberAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc Then draftLumberAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc
+        ElseIf mx >= 310 And mx <= 610 And my >= 214 And my <= 236 Then
+            If elfCount > 0 Then
+                If mx > 310 + Int(300# * draftCandyAlloc / elfCount) Then
+                    draftCandyAlloc = draftCandyAlloc + 1
+                ElseIf mx < 310 + Int(300# * draftCandyAlloc / elfCount) Then
+                    draftCandyAlloc = draftCandyAlloc - 1
+                End If
+            End If
+            If draftCandyAlloc < 0 Then draftCandyAlloc = 0
+            If draftCandyAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftToyAlloc - draftLogisticsAlloc Then draftCandyAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftToyAlloc - draftLogisticsAlloc
+        ElseIf mx >= 310 And mx <= 610 And my >= 268 And my <= 290 Then
+            If elfCount > 0 Then
+                If mx > 310 + Int(300# * draftToyAlloc / elfCount) Then
+                    draftToyAlloc = draftToyAlloc + 1
+                ElseIf mx < 310 + Int(300# * draftToyAlloc / elfCount) Then
+                    draftToyAlloc = draftToyAlloc - 1
+                End If
+            End If
+            If draftToyAlloc < 0 Then draftToyAlloc = 0
+            If draftToyAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftLogisticsAlloc Then draftToyAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftLogisticsAlloc
+        ElseIf mx >= 310 And mx <= 610 And my >= 322 And my <= 344 Then
+            If elfCount > 0 Then
+                If mx > 310 + Int(300# * draftLogisticsAlloc / elfCount) Then
+                    draftLogisticsAlloc = draftLogisticsAlloc + 1
+                ElseIf mx < 310 + Int(300# * draftLogisticsAlloc / elfCount) Then
+                    draftLogisticsAlloc = draftLogisticsAlloc - 1
+                End If
+            End If
+            If draftLogisticsAlloc < 0 Then draftLogisticsAlloc = 0
+            If draftLogisticsAlloc > elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc Then draftLogisticsAlloc = elfCount - draftBerryAlloc - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc
+        ElseIf mx >= 310 And mx <= 610 And my >= 430 And my <= 452 Then
+            If elfCount > 0 Then
+                If mx > 310 + Int(300# * draftBerryAlloc / elfCount) Then
+                    draftBerryAlloc = draftBerryAlloc + 1
+                ElseIf mx < 310 + Int(300# * draftBerryAlloc / elfCount) Then
+                    draftBerryAlloc = draftBerryAlloc - 1
+                End If
+            End If
+            If draftBerryAlloc < 0 Then draftBerryAlloc = 0
+            If draftBerryAlloc > elfCount - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc Then draftBerryAlloc = elfCount - draftPowerAlloc - draftLumberAlloc - draftCandyAlloc - draftToyAlloc - draftLogisticsAlloc
+        ElseIf mx >= 490 And mx <= 620 And my >= 544 And my <= 572 Then
+            powerAlloc = draftPowerAlloc: berryAlloc = draftBerryAlloc
+            lumberAlloc = draftLumberAlloc
+            candyAlloc = draftCandyAlloc
+            toyAlloc = draftToyAlloc
+            logisticsAlloc = draftLogisticsAlloc
+            AllocateWorkers49
+            showSettings = 0
+        ElseIf mx >= 640 And mx <= 770 And my >= 544 And my <= 572 Then
+            draftPowerAlloc = powerAlloc: draftBerryAlloc = berryAlloc
+    draftLumberAlloc = lumberAlloc
+            draftCandyAlloc = candyAlloc
+            draftToyAlloc = toyAlloc
+            draftLogisticsAlloc = logisticsAlloc
+            showSettings = 0
+        End If
+    End If
+    If showSchema = 0 And showSettings = 0 And tradeOpen = 0 And auditOpen = 0 And demolishOpen = 0 And menuConfirmOpen = 0 And crisisOpen = 0 Then
+        If selectedBuild >= 9 And selectedBuild <> 13 And selectedBuild <> 14 Then selectedBuild = 0
+    End If
+    If mouseNow And Not mouseOld Then
+        If tradeOpen Then TradeClick50
+        If auditOpen And mx >= 690 And mx <= 820 And my >= 600 And my <= 628 Then auditOpen = 0
+    End If
+    mouseOld = mouseNow
     End If
 
     CheckCrisis170
     TickReindeer150
+    TickElf180
     TickClock39
     CheckCrisis170
     If finished And endingShown14 = 0 Then
@@ -532,7 +552,12 @@ Do
         ShowEnding14
         mouseOld = _MouseButton(1)
     End If
-    windowTitle = "NPM v1.7 | MAP: " + NPMMapDifficultyName$(map_level) + " | ECONOMY: x" + LTrim$(Str$(ec_level))
+    windowTitle = "NPM v1.8 | MAP: " + NPMMapDifficultyName$(map_level) + " | ECONOMY: x" + LTrim$(Str$(ec_level))
+    elfDebugActive = 0
+    For elfDebugIndex = 1 To elfSlots
+        If elfN(elfDebugIndex) > 0 Then elfDebugActive = elfDebugActive + 1
+    Next
+    windowTitle = windowTitle + " | ELF: " + LTrim$(Str$(elfDebugActive)) + "/" + LTrim$(Str$(elfSlots)) + " POP: " + LTrim$(Str$(elfCount))
     If notice <> "" Then windowTitle = windowTitle + " | " + notice
     If windowTitle <> previousTitle Then
         _Title windowTitle
@@ -586,6 +611,7 @@ Loop
 '$Include:'NPM_Spruce.bi'
 '$Include:'NPM_Ending.bi'
 '$Include:'NPM_Reindeer.bi'
+'$Include:'NPM_Elf.bi'
 
 Sub DrawMapArea
     Dim srcW As Long, srcH As Long, previousDest As Long
@@ -734,129 +760,129 @@ Sub DrawHudIcon11 (iconId As Integer, ix As Long, iy As Long)
         Cls , _RGBA32(0, 0, 0, 0)
         Select Case iconId
             Case 0
-                Line (33, 6)-(34, 6), _RGB32(39, 72, 101), BF
-                Line (22, 7)-(24, 7), _RGB32(39, 72, 101), BF
-                Line (27, 7)-(27, 7), _RGB32(39, 72, 101), BF
-                Line (32, 7)-(35, 7), _RGB32(39, 72, 101), BF
-                Line (20, 8)-(29, 8), _RGB32(39, 72, 101), BF
-                Line (31, 8)-(35, 8), _RGB32(39, 72, 101), BF
-                Line (19, 9)-(35, 9), _RGB32(39, 72, 101), BF
-                Line (17, 10)-(33, 10), _RGB32(39, 72, 101), BF
-                Line (16, 11)-(21, 11), _RGB32(39, 72, 101), BF
-                Line (23, 11)-(23, 11), _RGB32(39, 72, 101), BF
-                Line (26, 11)-(32, 11), _RGB32(39, 72, 101), BF
-                Line (15, 12)-(20, 12), _RGB32(39, 72, 101), BF
-                Line (26, 12)-(32, 12), _RGB32(39, 72, 101), BF
-                Line (14, 13)-(19, 13), _RGB32(39, 72, 101), BF
-                Line (25, 13)-(32, 13), _RGB32(39, 72, 101), BF
-                Line (13, 14)-(18, 14), _RGB32(39, 72, 101), BF
-                Line (23, 14)-(33, 14), _RGB32(39, 72, 101), BF
-                Line (11, 15)-(17, 15), _RGB32(39, 72, 101), BF
-                Line (22, 15)-(27, 15), _RGB32(39, 72, 101), BF
-                Line (29, 15)-(32, 15), _RGB32(39, 72, 101), BF
-                Line (10, 16)-(15, 16), _RGB32(39, 72, 101), BF
-                Line (21, 16)-(26, 16), _RGB32(39, 72, 101), BF
-                Line (30, 16)-(33, 16), _RGB32(39, 72, 101), BF
-                Line (9, 17)-(14, 17), _RGB32(39, 72, 101), BF
-                Line (22, 17)-(25, 17), _RGB32(39, 72, 101), BF
-                Line (29, 17)-(33, 17), _RGB32(39, 72, 101), BF
-                Line (8, 18)-(13, 18), _RGB32(39, 72, 101), BF
-                Line (23, 18)-(24, 18), _RGB32(39, 72, 101), BF
-                Line (29, 18)-(32, 18), _RGB32(39, 72, 101), BF
-                Line (8, 19)-(12, 19), _RGB32(39, 72, 101), BF
-                Line (23, 19)-(23, 19), _RGB32(39, 72, 101), BF
-                Line (28, 19)-(32, 19), _RGB32(39, 72, 101), BF
-                Line (7, 20)-(11, 20), _RGB32(39, 72, 101), BF
-                Line (16, 20)-(16, 20), _RGB32(39, 72, 101), BF
-                Line (27, 20)-(31, 20), _RGB32(39, 72, 101), BF
-                Line (7, 21)-(10, 21), _RGB32(39, 72, 101), BF
-                Line (15, 21)-(16, 21), _RGB32(39, 72, 101), BF
-                Line (26, 21)-(31, 21), _RGB32(39, 72, 101), BF
-                Line (6, 22)-(10, 22), _RGB32(39, 72, 101), BF
-                Line (14, 22)-(17, 22), _RGB32(39, 72, 101), BF
-                Line (25, 22)-(30, 22), _RGB32(39, 72, 101), BF
-                Line (6, 23)-(9, 23), _RGB32(39, 72, 101), BF
-                Line (13, 23)-(18, 23), _RGB32(39, 72, 101), BF
-                Line (24, 23)-(29, 23), _RGB32(39, 72, 101), BF
-                Line (7, 24)-(10, 24), _RGB32(39, 72, 101), BF
-                Line (12, 24)-(17, 24), _RGB32(39, 72, 101), BF
-                Line (22, 24)-(28, 24), _RGB32(39, 72, 101), BF
-                Line (6, 25)-(16, 25), _RGB32(39, 72, 101), BF
-                Line (21, 25)-(26, 25), _RGB32(39, 72, 101), BF
-                Line (7, 26)-(14, 26), _RGB32(39, 72, 101), BF
-                Line (20, 26)-(25, 26), _RGB32(39, 72, 101), BF
-                Line (7, 27)-(13, 27), _RGB32(39, 72, 101), BF
-                Line (19, 27)-(24, 27), _RGB32(39, 72, 101), BF
-                Line (7, 28)-(13, 28), _RGB32(39, 72, 101), BF
-                Line (16, 28)-(16, 28), _RGB32(39, 72, 101), BF
-                Line (18, 28)-(23, 28), _RGB32(39, 72, 101), BF
-                Line (6, 29)-(22, 29), _RGB32(39, 72, 101), BF
-                Line (4, 30)-(20, 30), _RGB32(39, 72, 101), BF
-                Line (4, 31)-(8, 31), _RGB32(39, 72, 101), BF
-                Line (10, 31)-(19, 31), _RGB32(39, 72, 101), BF
-                Line (4, 32)-(7, 32), _RGB32(39, 72, 101), BF
-                Line (12, 32)-(12, 32), _RGB32(39, 72, 101), BF
-                Line (15, 32)-(17, 32), _RGB32(39, 72, 101), BF
-                Line (5, 33)-(6, 33), _RGB32(39, 72, 101), BF
+                Line (33,6)-(34,6), _RGB32(39, 72, 101), BF
+                Line (22,7)-(24,7), _RGB32(39, 72, 101), BF
+                Line (27,7)-(27,7), _RGB32(39, 72, 101), BF
+                Line (32,7)-(35,7), _RGB32(39, 72, 101), BF
+                Line (20,8)-(29,8), _RGB32(39, 72, 101), BF
+                Line (31,8)-(35,8), _RGB32(39, 72, 101), BF
+                Line (19,9)-(35,9), _RGB32(39, 72, 101), BF
+                Line (17,10)-(33,10), _RGB32(39, 72, 101), BF
+                Line (16,11)-(21,11), _RGB32(39, 72, 101), BF
+                Line (23,11)-(23,11), _RGB32(39, 72, 101), BF
+                Line (26,11)-(32,11), _RGB32(39, 72, 101), BF
+                Line (15,12)-(20,12), _RGB32(39, 72, 101), BF
+                Line (26,12)-(32,12), _RGB32(39, 72, 101), BF
+                Line (14,13)-(19,13), _RGB32(39, 72, 101), BF
+                Line (25,13)-(32,13), _RGB32(39, 72, 101), BF
+                Line (13,14)-(18,14), _RGB32(39, 72, 101), BF
+                Line (23,14)-(33,14), _RGB32(39, 72, 101), BF
+                Line (11,15)-(17,15), _RGB32(39, 72, 101), BF
+                Line (22,15)-(27,15), _RGB32(39, 72, 101), BF
+                Line (29,15)-(32,15), _RGB32(39, 72, 101), BF
+                Line (10,16)-(15,16), _RGB32(39, 72, 101), BF
+                Line (21,16)-(26,16), _RGB32(39, 72, 101), BF
+                Line (30,16)-(33,16), _RGB32(39, 72, 101), BF
+                Line (9,17)-(14,17), _RGB32(39, 72, 101), BF
+                Line (22,17)-(25,17), _RGB32(39, 72, 101), BF
+                Line (29,17)-(33,17), _RGB32(39, 72, 101), BF
+                Line (8,18)-(13,18), _RGB32(39, 72, 101), BF
+                Line (23,18)-(24,18), _RGB32(39, 72, 101), BF
+                Line (29,18)-(32,18), _RGB32(39, 72, 101), BF
+                Line (8,19)-(12,19), _RGB32(39, 72, 101), BF
+                Line (23,19)-(23,19), _RGB32(39, 72, 101), BF
+                Line (28,19)-(32,19), _RGB32(39, 72, 101), BF
+                Line (7,20)-(11,20), _RGB32(39, 72, 101), BF
+                Line (16,20)-(16,20), _RGB32(39, 72, 101), BF
+                Line (27,20)-(31,20), _RGB32(39, 72, 101), BF
+                Line (7,21)-(10,21), _RGB32(39, 72, 101), BF
+                Line (15,21)-(16,21), _RGB32(39, 72, 101), BF
+                Line (26,21)-(31,21), _RGB32(39, 72, 101), BF
+                Line (6,22)-(10,22), _RGB32(39, 72, 101), BF
+                Line (14,22)-(17,22), _RGB32(39, 72, 101), BF
+                Line (25,22)-(30,22), _RGB32(39, 72, 101), BF
+                Line (6,23)-(9,23), _RGB32(39, 72, 101), BF
+                Line (13,23)-(18,23), _RGB32(39, 72, 101), BF
+                Line (24,23)-(29,23), _RGB32(39, 72, 101), BF
+                Line (7,24)-(10,24), _RGB32(39, 72, 101), BF
+                Line (12,24)-(17,24), _RGB32(39, 72, 101), BF
+                Line (22,24)-(28,24), _RGB32(39, 72, 101), BF
+                Line (6,25)-(16,25), _RGB32(39, 72, 101), BF
+                Line (21,25)-(26,25), _RGB32(39, 72, 101), BF
+                Line (7,26)-(14,26), _RGB32(39, 72, 101), BF
+                Line (20,26)-(25,26), _RGB32(39, 72, 101), BF
+                Line (7,27)-(13,27), _RGB32(39, 72, 101), BF
+                Line (19,27)-(24,27), _RGB32(39, 72, 101), BF
+                Line (7,28)-(13,28), _RGB32(39, 72, 101), BF
+                Line (16,28)-(16,28), _RGB32(39, 72, 101), BF
+                Line (18,28)-(23,28), _RGB32(39, 72, 101), BF
+                Line (6,29)-(22,29), _RGB32(39, 72, 101), BF
+                Line (4,30)-(20,30), _RGB32(39, 72, 101), BF
+                Line (4,31)-(8,31), _RGB32(39, 72, 101), BF
+                Line (10,31)-(19,31), _RGB32(39, 72, 101), BF
+                Line (4,32)-(7,32), _RGB32(39, 72, 101), BF
+                Line (12,32)-(12,32), _RGB32(39, 72, 101), BF
+                Line (15,32)-(17,32), _RGB32(39, 72, 101), BF
+                Line (5,33)-(6,33), _RGB32(39, 72, 101), BF
             Case 1
-                Line (14, 2)-(14, 2), _RGB32(39, 72, 101), BF
-                Line (25, 2)-(25, 2), _RGB32(39, 72, 101), BF
-                Line (12, 3)-(14, 3), _RGB32(39, 72, 101), BF
-                Line (25, 3)-(27, 3), _RGB32(39, 72, 101), BF
-                Line (11, 4)-(15, 4), _RGB32(39, 72, 101), BF
-                Line (24, 4)-(28, 4), _RGB32(39, 72, 101), BF
-                Line (9, 5)-(15, 5), _RGB32(39, 72, 101), BF
-                Line (24, 5)-(30, 5), _RGB32(39, 72, 101), BF
-                Line (7, 6)-(16, 6), _RGB32(39, 72, 101), BF
-                Line (23, 6)-(32, 6), _RGB32(39, 72, 101), BF
-                Line (8, 7)-(31, 7), _RGB32(39, 72, 101), BF
-                Line (8, 8)-(31, 8), _RGB32(39, 72, 101), BF
-                Line (9, 9)-(30, 9), _RGB32(39, 72, 101), BF
-                Line (10, 10)-(29, 10), _RGB32(39, 72, 101), BF
-                Line (10, 11)-(29, 11), _RGB32(39, 72, 101), BF
-                Line (10, 12)-(29, 12), _RGB32(39, 72, 101), BF
-                Line (9, 13)-(30, 13), _RGB32(39, 72, 101), BF
-                Line (8, 14)-(17, 14), _RGB32(39, 72, 101), BF
-                Line (22, 14)-(31, 14), _RGB32(39, 72, 101), BF
-                Line (8, 15)-(15, 15), _RGB32(39, 72, 101), BF
-                Line (24, 15)-(31, 15), _RGB32(39, 72, 101), BF
-                Line (1, 16)-(14, 16), _RGB32(39, 72, 101), BF
-                Line (25, 16)-(38, 16), _RGB32(39, 72, 101), BF
-                Line (1, 17)-(14, 17), _RGB32(39, 72, 101), BF
-                Line (25, 17)-(38, 17), _RGB32(39, 72, 101), BF
-                Line (1, 18)-(13, 18), _RGB32(39, 72, 101), BF
-                Line (26, 18)-(38, 18), _RGB32(39, 72, 101), BF
-                Line (1, 19)-(13, 19), _RGB32(39, 72, 101), BF
-                Line (26, 19)-(38, 19), _RGB32(39, 72, 101), BF
-                Line (2, 20)-(13, 20), _RGB32(39, 72, 101), BF
-                Line (26, 20)-(38, 20), _RGB32(39, 72, 101), BF
-                Line (2, 21)-(13, 21), _RGB32(39, 72, 101), BF
-                Line (26, 21)-(38, 21), _RGB32(39, 72, 101), BF
-                Line (2, 22)-(14, 22), _RGB32(39, 72, 101), BF
-                Line (25, 22)-(38, 22), _RGB32(39, 72, 101), BF
-                Line (2, 23)-(14, 23), _RGB32(39, 72, 101), BF
-                Line (25, 23)-(38, 23), _RGB32(39, 72, 101), BF
-                Line (2, 24)-(15, 24), _RGB32(39, 72, 101), BF
-                Line (24, 24)-(38, 24), _RGB32(39, 72, 101), BF
-                Line (8, 25)-(17, 25), _RGB32(39, 72, 101), BF
-                Line (22, 25)-(31, 25), _RGB32(39, 72, 101), BF
-                Line (9, 26)-(30, 26), _RGB32(39, 72, 101), BF
-                Line (10, 27)-(29, 27), _RGB32(39, 72, 101), BF
-                Line (10, 28)-(29, 28), _RGB32(39, 72, 101), BF
-                Line (10, 29)-(29, 29), _RGB32(39, 72, 101), BF
-                Line (9, 30)-(30, 30), _RGB32(39, 72, 101), BF
-                Line (8, 31)-(31, 31), _RGB32(39, 72, 101), BF
-                Line (8, 32)-(31, 32), _RGB32(39, 72, 101), BF
-                Line (7, 33)-(16, 33), _RGB32(39, 72, 101), BF
-                Line (23, 33)-(32, 33), _RGB32(39, 72, 101), BF
-                Line (9, 34)-(15, 34), _RGB32(39, 72, 101), BF
-                Line (24, 34)-(30, 34), _RGB32(39, 72, 101), BF
-                Line (11, 35)-(15, 35), _RGB32(39, 72, 101), BF
-                Line (24, 35)-(28, 35), _RGB32(39, 72, 101), BF
-                Line (12, 36)-(14, 36), _RGB32(39, 72, 101), BF
-                Line (25, 36)-(27, 36), _RGB32(39, 72, 101), BF
-                Line (14, 37)-(14, 37), _RGB32(39, 72, 101), BF
-                Line (25, 37)-(25, 37), _RGB32(39, 72, 101), BF
+                Line (14,2)-(14,2), _RGB32(39, 72, 101), BF
+                Line (25,2)-(25,2), _RGB32(39, 72, 101), BF
+                Line (12,3)-(14,3), _RGB32(39, 72, 101), BF
+                Line (25,3)-(27,3), _RGB32(39, 72, 101), BF
+                Line (11,4)-(15,4), _RGB32(39, 72, 101), BF
+                Line (24,4)-(28,4), _RGB32(39, 72, 101), BF
+                Line (9,5)-(15,5), _RGB32(39, 72, 101), BF
+                Line (24,5)-(30,5), _RGB32(39, 72, 101), BF
+                Line (7,6)-(16,6), _RGB32(39, 72, 101), BF
+                Line (23,6)-(32,6), _RGB32(39, 72, 101), BF
+                Line (8,7)-(31,7), _RGB32(39, 72, 101), BF
+                Line (8,8)-(31,8), _RGB32(39, 72, 101), BF
+                Line (9,9)-(30,9), _RGB32(39, 72, 101), BF
+                Line (10,10)-(29,10), _RGB32(39, 72, 101), BF
+                Line (10,11)-(29,11), _RGB32(39, 72, 101), BF
+                Line (10,12)-(29,12), _RGB32(39, 72, 101), BF
+                Line (9,13)-(30,13), _RGB32(39, 72, 101), BF
+                Line (8,14)-(17,14), _RGB32(39, 72, 101), BF
+                Line (22,14)-(31,14), _RGB32(39, 72, 101), BF
+                Line (8,15)-(15,15), _RGB32(39, 72, 101), BF
+                Line (24,15)-(31,15), _RGB32(39, 72, 101), BF
+                Line (1,16)-(14,16), _RGB32(39, 72, 101), BF
+                Line (25,16)-(38,16), _RGB32(39, 72, 101), BF
+                Line (1,17)-(14,17), _RGB32(39, 72, 101), BF
+                Line (25,17)-(38,17), _RGB32(39, 72, 101), BF
+                Line (1,18)-(13,18), _RGB32(39, 72, 101), BF
+                Line (26,18)-(38,18), _RGB32(39, 72, 101), BF
+                Line (1,19)-(13,19), _RGB32(39, 72, 101), BF
+                Line (26,19)-(38,19), _RGB32(39, 72, 101), BF
+                Line (2,20)-(13,20), _RGB32(39, 72, 101), BF
+                Line (26,20)-(38,20), _RGB32(39, 72, 101), BF
+                Line (2,21)-(13,21), _RGB32(39, 72, 101), BF
+                Line (26,21)-(38,21), _RGB32(39, 72, 101), BF
+                Line (2,22)-(14,22), _RGB32(39, 72, 101), BF
+                Line (25,22)-(38,22), _RGB32(39, 72, 101), BF
+                Line (2,23)-(14,23), _RGB32(39, 72, 101), BF
+                Line (25,23)-(38,23), _RGB32(39, 72, 101), BF
+                Line (2,24)-(15,24), _RGB32(39, 72, 101), BF
+                Line (24,24)-(38,24), _RGB32(39, 72, 101), BF
+                Line (8,25)-(17,25), _RGB32(39, 72, 101), BF
+                Line (22,25)-(31,25), _RGB32(39, 72, 101), BF
+                Line (9,26)-(30,26), _RGB32(39, 72, 101), BF
+                Line (10,27)-(29,27), _RGB32(39, 72, 101), BF
+                Line (10,28)-(29,28), _RGB32(39, 72, 101), BF
+                Line (10,29)-(29,29), _RGB32(39, 72, 101), BF
+                Line (9,30)-(30,30), _RGB32(39, 72, 101), BF
+                Line (8,31)-(31,31), _RGB32(39, 72, 101), BF
+                Line (8,32)-(31,32), _RGB32(39, 72, 101), BF
+                Line (7,33)-(16,33), _RGB32(39, 72, 101), BF
+                Line (23,33)-(32,33), _RGB32(39, 72, 101), BF
+                Line (9,34)-(15,34), _RGB32(39, 72, 101), BF
+                Line (24,34)-(30,34), _RGB32(39, 72, 101), BF
+                Line (11,35)-(15,35), _RGB32(39, 72, 101), BF
+                Line (24,35)-(28,35), _RGB32(39, 72, 101), BF
+                Line (12,36)-(14,36), _RGB32(39, 72, 101), BF
+                Line (25,36)-(27,36), _RGB32(39, 72, 101), BF
+                Line (14,37)-(14,37), _RGB32(39, 72, 101), BF
+                Line (25,37)-(25,37), _RGB32(39, 72, 101), BF
             Case 2
                 Line (32, 3)-(34, 3), _RGBA32(39, 72, 101, 255), BF
                 Line (31, 4)-(35, 4), _RGBA32(39, 72, 101, 255), BF
@@ -1565,6 +1591,7 @@ End Function
 
 '$Include:'NPM_Gameplay.bm'
 '$Include:'NPM_Reindeer.bm'
+'$Include:'NPM_Elf.bm'
 
 
 

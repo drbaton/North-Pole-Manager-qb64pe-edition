@@ -1,0 +1,298 @@
+Sub LoadElf180
+    Dim oldDest As Long, w As Long, h As Long, frames As Long
+    Dim f As Long, i As Long, j As Long, n As Long, shade As Long, runs As Long
+    Dim r As Long, g As Long, b As Long, pixelPos As Long
+    Dim pal(0 To 63) As _Unsigned Long
+    If elfVisualReady Then Exit Sub
+    oldDest = _Dest
+    Restore NPMElfData
+    Read w, h, frames
+    pal(0) = _RGBA32(0, 0, 0, 0)
+    For i = 1 To 63
+        Read r, g, b
+        pal(i) = _RGB32(r, g, b)
+    Next
+    For f = 0 To frames - 1
+        elfVisualSprite(f) = _NewImage(w, h, 32)
+        _Dest elfVisualSprite(f)
+        _DontBlend
+        Cls , pal(0)
+        _ClearColor pal(0), elfVisualSprite(f)
+        Read runs
+        pixelPos = 0
+        For i = 1 To runs
+            Read n, shade
+            If shade <> 0 Then
+                For j = pixelPos To pixelPos + n - 1
+                    PSet (j Mod w, j \ w), pal(shade)
+                Next
+            End If
+            pixelPos = pixelPos + n
+        Next
+        _Blend
+    Next
+    _Dest oldDest
+    elfVisualReady = -1
+End Sub
+
+Sub InitElf180
+    Erase elfN, elfAt, elfT, elfWait, elfWalkLeft, elfSmokeLeft, elfSmokeAge
+    elfHadPopulation = 0: elfSlots = 0: elfBuildings = 0: elfDirty = -1: elfVisualStamp = Timer
+End Sub
+
+Sub ElfDoors181
+    Dim x As Long, y As Long, k As Long, oldSlots As Long, e As Long
+    Dim spawnDelay As Double
+    Dim routeIdx As Long, tileCode As Long, tileX As Long, tileY As Long, invalidRoute As Integer
+    oldSlots = elfSlots
+    elfBuildings = 0
+    For y = 1 To TERRAIN_H
+        For x = 1 To TERRAIN_W
+            k = terrain_building(x, y)
+            Select Case k
+                Case 1, 2, 3, 7, 8, 9, 12, 14, 17, 18, 20
+                    elfBuildings = elfBuildings + 1
+                    elfBX(elfBuildings) = x: elfBY(elfBuildings) = y
+            End Select
+        Next
+    Next
+    elfSlots = elfBuildings * 2
+    ' Preserve existing walkers and their route progress.
+    If elfSlots > oldSlots Then
+        For e = oldSlots + 1 To elfSlots Step 2
+            spawnDelay = Rnd * .5
+            elfN(e) = 0: elfAt(e) = 0: elfT(e) = 0: elfWait(e) = spawnDelay
+            elfN(e + 1) = 0: elfAt(e + 1) = 0: elfT(e + 1) = 0: elfWait(e + 1) = spawnDelay + .5
+        Next
+    ElseIf elfSlots < oldSlots Then
+        For e = elfSlots + 1 To oldSlots
+            elfN(e) = 0: elfAt(e) = 0: elfT(e) = 0: elfWait(e) = 0
+        Next
+    End If
+    For e = 1 To elfSlots
+        If elfN(e) > 0 Then
+            invalidRoute = 0
+            For routeIdx = 1 To elfAt(e)
+                tileCode = elfPath(routeIdx, e)
+                tileX = (tileCode - 1) Mod TERRAIN_W + 1
+                tileY = (tileCode - 1) \ TERRAIN_W + 1
+                If routeIdx = 1 Or routeIdx = elfN(e) Then
+                    If terrain_building(tileX, tileY) = 0 Then invalidRoute = -1
+                Else
+                    If terrain_building(tileX, tileY) <> 0 Or terrain_wood(tileX, tileY) <> 0 Then invalidRoute = -1
+                End If
+            Next
+            If invalidRoute Then elfN(e) = 0: elfWait(e) = Rnd * .5
+        End If
+    Next
+    elfDirty = 0
+End Sub
+
+Function ElfOwner182& (x As Long, y As Long)
+    Dim ax As Long, ay As Long
+    If x < 1 Or x > TERRAIN_W Or y < 1 Or y > TERRAIN_H Then ElfOwner182& = 0: Exit Function
+    ax = x: ay = y
+    Select Case terrain_building(x, y)
+        Case 0: ElfOwner182& = 0: Exit Function
+        Case 4, 10, 11, 13, 15: ax = x - 1
+        Case 5, 19: ay = y - 1
+        Case 6: ax = x - 1: ay = y - 1
+        Case 16: ax = x - 2
+    End Select
+    ElfOwner182& = (ay - 1) * TERRAIN_W + ax
+End Function
+
+Sub FindElfRoute181 (e As Long)
+    Dim qx(1 To TERRAIN_W * TERRAIN_H) As Long, qy(1 To TERRAIN_W * TERRAIN_H) As Long
+    Dim par(1 To TERRAIN_W, 1 To TERRAIN_H) As Long
+    Dim a As Long, firstBuilding As Long, attempt As Long, routePass As Long
+    Dim head As Long, tail As Long, idx As Long, n As Long
+    Dim x As Long, y As Long, nx As Long, ny As Long, j As Long, jj As Long
+    Dim ax As Long, ay As Long, tx As Long, ty As Long, sourceOwner As Long
+    Dim bitOut As Long, bitIn As Long, dirOffset As Long, canWalk As Integer
+    If e < 1 Or e > ELF_MAX Then Exit Sub
+    elfN(e) = 0: elfWait(e) = .5
+    If elfBuildings < 2 Then Exit Sub
+    firstBuilding = 1 + Int(Rnd * elfBuildings)
+    dirOffset = Int(Rnd * 4)
+    For routePass = 1 To 2
+        For attempt = 0 To elfBuildings - 1
+            a = 1 + ((firstBuilding - 1 + attempt) Mod elfBuildings)
+            ax = elfBX(a): ay = elfBY(a)
+            sourceOwner = ElfOwner182&(ax, ay)
+            ' Seed BFS with every tile belonging to the source building.
+            For ty = 1 To TERRAIN_H
+                For tx = 1 To TERRAIN_W
+                    par(tx, ty) = 0
+                Next
+            Next
+            head = 1: tail = 0
+            For ty = ay To ay + 1
+                For tx = ax To ax + 2
+                    If tx >= 1 And tx <= TERRAIN_W And ty >= 1 And ty <= TERRAIN_H Then
+                        If sourceOwner > 0 And ElfOwner182&(tx, ty) = sourceOwner Then
+                            tail = tail + 1: qx(tail) = tx: qy(tail) = ty
+                            par(tx, ty) = -1
+                        End If
+                    End If
+                Next
+            Next
+            Do While head <= tail
+                x = qx(head): y = qy(head)
+                If terrain_building(x, y) <> 0 And par(x, y) > 0 Then
+                    ' Destination must be reached from an empty tile.
+                    idx = par(x, y)
+                    If terrain_building(qx(idx), qy(idx)) = 0 Then
+                        n = 0: idx = head
+                        Do While idx > 0
+                            n = n + 1
+                            elfPath(n, e) = (qy(idx) - 1) * TERRAIN_W + qx(idx)
+                            idx = par(qx(idx), qy(idx))
+                        Loop
+                        elfN(e) = n: elfAt(e) = n: elfT(e) = 0
+                        elfKind(e) = Int(Rnd * 5)
+                        elfWalkLeft(e) = 0: elfSmokeLeft(e) = 0: elfSmokeAge(e) = 0
+                        If elfKind(e) = 4 Then elfWalkLeft(e) = 1
+                        Exit Sub
+                    End If
+                Else
+                    For jj = 0 To 3
+                        j = (jj + dirOffset) Mod 4
+                        nx = x: ny = y
+                        Select Case j
+                            Case 0: nx = x + 1: bitOut = 1: bitIn = 4
+                            Case 1: nx = x - 1: bitOut = 4: bitIn = 1
+                            Case 2: ny = y + 1: bitOut = 2: bitIn = 8
+                            Case 3: ny = y - 1: bitOut = 8: bitIn = 2
+                        End Select
+                        If nx >= 1 And nx <= TERRAIN_W And ny >= 1 And ny <= TERRAIN_H Then
+                            If par(nx, ny) = 0 And terrain_wood(nx, ny) = 0 Then
+                                canWalk = 0
+                                If terrain_building(x, y) <> 0 And terrain_building(nx, ny) <> 0 Then
+                                    canWalk = 0
+                                ElseIf routePass = 2 Then
+                                    canWalk = -1
+                                ElseIf (par(x, y) = -1 Or (routeTile(x, y) And bitOut) <> 0) And (terrain_building(nx, ny) <> 0 Or (routeTile(nx, ny) And bitIn) <> 0) Then
+                                    canWalk = -1
+                                End If
+                                If canWalk Then
+                                    tail = tail + 1: qx(tail) = nx: qy(tail) = ny
+                                    par(nx, ny) = head
+                                End If
+                            End If
+                        End If
+                    Next
+                End If
+                head = head + 1
+            Loop
+        Next
+    Next
+End Sub
+
+Sub ElfPoint181 (e As Long, i As Long, wx As Double, wy As Double, h As Double)
+    Dim v As Long, x As Long, y As Long, j As Long, nx As Long, ny As Long
+    v = elfPath(i, e): x = (v - 1) Mod TERRAIN_W + 1: y = (v - 1) \ TERRAIN_W + 1
+    wx = x: wy = y: h = terrain_height(x, y)
+    j = 0
+    If i = elfN(e) Then j = i - 1
+    If i = 1 Then j = 2
+    If j > 0 Then
+        v = elfPath(j, e): nx = (v - 1) Mod TERRAIN_W + 1: ny = (v - 1) \ TERRAIN_W + 1
+        wx = (x + nx) / 2: wy = (y + ny) / 2
+        h = (terrain_height(x, y) + terrain_height(nx, ny)) / 2
+    End If
+End Sub
+
+Sub TickElf180
+    Dim nowT As Double, dt As Double, e As Long, a As Long, b As Long, budget As Long
+    Dim x1 As Double, y1 As Double, x2 As Double, y2 As Double, h1 As Double, h2 As Double, dist As Double
+    nowT = Timer: dt = nowT - elfVisualStamp: elfVisualStamp = nowT
+    If dt < 0 Then dt = dt + 86400
+    If dt > .25 Then dt = .25
+    If elfDirty Then ElfDoors181
+    ' Refresh building list if the caller has not initialized it.
+    If elfBuildings = 0 Then ElfDoors181
+    If elfCount <= 0 Then
+        If elfHadPopulation Then Erase elfN
+        elfHadPopulation = 0
+        Exit Sub
+    End If
+    If elfHadPopulation = 0 Then
+        elfHadPopulation = -1
+        For e = 1 To elfSlots Step 2
+            elfWait(e) = Rnd * .5
+            elfWait(e + 1) = elfWait(e) + .5
+        Next
+    End If
+    If paused Or finished Or crisisOpen Or tradeOpen Or auditOpen Or showSettings Or showSchema Or demolishOpen Or menuConfirmOpen Then Exit Sub
+    budget = 1
+    For e = 1 To elfSlots
+        If elfN(e) = 0 Then
+            elfWait(e) = elfWait(e) - dt
+            If elfWait(e) <= 0 And budget > 0 Then FindElfRoute181 e: budget = budget - 1
+        Else
+            ' Smoking break uses simulation delta, not frame count.
+            If elfKind(e) = 4 Then
+                If elfSmokeLeft(e) > 0 Then
+                    elfSmokeLeft(e) = elfSmokeLeft(e) - dt
+                    elfSmokeAge(e) = elfSmokeAge(e) + dt
+                    If elfSmokeLeft(e) <= 0 Then
+                        elfSmokeLeft(e) = 0
+                        elfWalkLeft(e) = 1
+                    End If
+                Else
+                    elfWalkLeft(e) = elfWalkLeft(e) - dt
+                    If elfWalkLeft(e) <= 0 Then
+                        elfSmokeLeft(e) = 3 + Rnd * 3
+                        elfSmokeAge(e) = 0
+                    End If
+                End If
+            End If
+            If elfSmokeLeft(e) <= 0 Then
+                a = elfAt(e): b = a - 1
+                ElfPoint181 e, a, x1, y1, h1
+                ElfPoint181 e, b, x2, y2, h2
+                dist = Sqr((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+                If dist < .05 Then dist = .05
+                elfT(e) = elfT(e) + dt * .65 / dist
+                If elfT(e) >= 1 Then
+                    elfT(e) = 0: elfAt(e) = b
+                    If b = 1 Then elfN(e) = 0: elfWait(e) = .5
+                End If
+            End If
+        End If
+    Next
+End Sub
+
+Sub DrawElf180 (srcW As Long, srcH As Long, currentDepth As Long)
+    Dim e As Long, a As Long, b As Long, direction As Long, frame As Long, spriteIndex As Long
+    Dim wx As Double, wy As Double, h As Double, px As Double, py As Double, sx As Double, sy As Double, t As Double
+    Dim x1 As Double, y1 As Double, x2 As Double, y2 As Double, h1 As Double, h2 As Double
+    If elfCount <= 0 Then Exit Sub
+    sx = VIEW_W / srcW: sy = VIEW_H / srcH
+    For e = 1 To elfSlots
+        If elfN(e) > 0 Then
+            a = elfAt(e): b = a - 1: t = elfT(e)
+            ElfPoint181 e, a, x1, y1, h1
+            ElfPoint181 e, b, x2, y2, h2
+            wx = x1 + (x2 - x1) * t: wy = y1 + (y2 - y1) * t
+            If Int((wx + wy) * 2 + .5) = currentDepth Then
+                h = h1 * (1 - t) + h2 * t
+                px = WORLD_W / 2 + (wx - wy) * 36 - Int(camX)
+                py = 380 + (wx + wy - 2) * 20 - h * 2 - Int(camY)
+                If px >= -40 And px <= srcW + 40 And py >= -40 And py <= srcH + 40 Then
+                    If Abs(x2 - x1) >= Abs(y2 - y1) Then
+                        If x2 > x1 Then direction = 0 Else direction = 1
+                    Else
+                        If y2 > y1 Then direction = 2 Else direction = 3
+                    End If
+                    frame = Int(t * 10 + e) Mod 4
+                    spriteIndex = elfKind(e) * 16 + direction * 4 + frame
+                    If elfKind(e) = 4 And elfSmokeLeft(e) > 0 Then spriteIndex = 80 + (Int(elfSmokeAge(e) * 2) Mod 4)
+                    _Blend
+                    _PutImage (Int((px - 10.5) * sx), Int((py - 19) * sy))-(Int((px + 10.5) * sx), Int((py + 2) * sy)), elfVisualSprite(spriteIndex)
+                End If
+            End If
+        End If
+    Next
+End Sub
